@@ -1,0 +1,58 @@
+import http from 'node:http';
+import express from 'express';
+import cors from 'cors';
+import { config } from './config.js';
+import { migrate, pool } from './db/index.js';
+import { errorHandler } from './lib/http.js';
+import { authRoutes } from './routes/auth.js';
+import { workspaceRoutes } from './routes/workspaces.js';
+import { objectRoutes } from './routes/objects.js';
+import { commentRoutes } from './routes/comments.js';
+import { historyRoutes } from './routes/history.js';
+import { aiRoutes, startAiApplier } from './routes/ai.js';
+import { evalRoutes } from './routes/eval.js';
+import { attachSync } from './sync/ws.js';
+import { closeAllRooms } from './sync/room.js';
+import { bus, instanceId } from './sync/bus.js';
+
+await migrate();
+
+const app = express();
+app.disable('x-powered-by');
+app.use(cors({ origin: config.webOrigin.split(','), credentials: false }));
+app.use(express.json({ limit: '1mb' }));
+
+app.get('/health', async (_req, res) => {
+  await pool.query('select 1');
+  res.json({ ok: true, instance: instanceId, redis: bus.enabled });
+});
+
+app.use('/api/auth', authRoutes);
+if (config.evalHooks) app.use('/api/eval', evalRoutes);
+// order matters: the share-join route lives on workspaceRoutes and needs a user
+app.use('/api', objectRoutes, commentRoutes, historyRoutes, aiRoutes, workspaceRoutes);
+app.use((_req, res) => res.status(404).json({ error: 'Not found' }));
+app.use(errorHandler);
+
+const server = http.createServer(app);
+attachSync(server);
+await startAiApplier();
+
+if (config.embeddedWorker) {
+  const { startWorker } = await import('./worker/index.js');
+  void startWorker();
+}
+
+server.listen(config.port, () => {
+  console.log(`mirro server on :${config.port}${config.evalHooks ? ' (eval hooks on)' : ''}`);
+});
+
+// Flush buffered updates before the host kills us, so a deploy never loses edits.
+for (const sig of ['SIGTERM', 'SIGINT'] as const) {
+  process.on(sig, async () => {
+    console.log(`${sig}: flushing rooms`);
+    server.close();
+    await closeAllRooms();
+    process.exit(0);
+  });
+}

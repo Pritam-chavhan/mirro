@@ -118,3 +118,6 @@ create table if not exists ai_jobs (
   updated_at   timestamptz not null default now()
 );
 create index if not exists ai_jobs_queue_idx on ai_jobs(status, created_at);
+
+-- Author of AI review comments.
+insert into users (id, name, is_guest) values ('mirro-ai', 'Mirro AI', true) on conflict (id) do nothing;
