@@ -1,0 +1,91 @@
+import { z } from 'zod';
+import { keyBetween, type BoardObject } from '@mirro/shared';
+import { newId } from '../lib/ids.js';
+import { askJson, AiUnavailable } from './gemini.js';
+import type { Plan, Progress } from './types.js';
+
+const Summary = z.object({
+  summary: z.string().min(1).max(1200),
+  actionItems: z.array(z.object({ text: z.string().min(1).max(160), owner: z.string().max(40).default('') })).max(10),
+});
+type Summary = z.infer<typeof Summary>;
+
+type Item = { type: string; text: string; frame: string | null };
+
+export async function summarizeBoard(items: Item[], at: { x: number; y: number }, progress: Progress): Promise<Plan> {
+  const withText = items.filter((i) => i.text.trim());
+  if (!withText.length) {
+    return { create: [], patch: [], comments: [], message: 'Nothing to summarize yet, the board has no text' };
+  }
+  await progress(20, `Reading ${withText.length} items`);
+
+  let result: Summary;
+  let source = 'Gemini';
+  try {
+    result = await askJson({
+      system:
+        'You are the facilitator of a team whiteboard session. Write a summary of 3 to 5 sentences of what the board ' +
+        'says (decisions, open questions, main themes). Then list concrete action items: start each with a verb, ' +
+        'and only include an owner if the board names one. Do not invent facts that are not on the board.',
+      prompt: render(withText),
+      responseSchema: {
+        type: 'object',
+        properties: {
+          summary: { type: 'string' },
+          actionItems: {
+            type: 'array',
+            items: { type: 'object', properties: { text: { type: 'string' }, owner: { type: 'string' } }, required: ['text'] },
+          },
+        },
+        required: ['summary', 'actionItems'],
+      },
+      validate: Summary,
+    });
+  } catch (err) {
+    if (!(err instanceof AiUnavailable)) throw err;
+    source = 'offline summary';
+    result = naiveSummary(withText);
+  }
+  await progress(75, 'Writing the summary onto the board');
+  return { ...summaryObjects(result, at), comments: [], patch: [], message: `Summarized the board with ${result.actionItems.length} action items (${source})` };
+}
+
+/** Grouping by frame keeps the model aware of structure, e.g. which column a retro note sat in. */
+function render(items: Item[]) {
+  const groups = new Map<string, string[]>();
+  for (const i of items) {
+    const key = i.frame ?? 'Ungrouped';
+    (groups.get(key) ?? groups.set(key, []).get(key)!).push(`- (${i.type}) ${i.text.replace(/\s+/g, ' ').slice(0, 300)}`);
+  }
+  return [...groups].map(([frame, lines]) => `## ${frame}\n${lines.join('\n')}`).join('\n\n').slice(0, 30_000);
+}
+
+function summaryObjects(s: Summary, at: { x: number; y: number }) {
+  const create: BoardObject[] = [];
+  let z: string | null = null;
+  const nextZ = () => (z = keyBetween(z, null));
+  const W = 640;
+  const itemsH = Math.ceil(s.actionItems.length / 3) * 150;
+  create.push({ id: newId(), type: 'frame', text: 'Board summary', x: at.x, y: at.y, w: W, h: 300 + itemsH, color: '#eef2ff', z: nextZ() });
+  create.push({ id: newId(), type: 'text', text: s.summary, x: at.x + 30, y: at.y + 50, w: W - 60, h: 180, z: nextZ() });
+  s.actionItems.forEach((a, i) => {
+    create.push({
+      id: newId(), type: 'sticky', color: '#c7d2fe', z: nextZ(),
+      text: a.owner ? `${a.text}\n— ${a.owner}` : a.text,
+      x: at.x + 30 + (i % 3) * 195, y: at.y + 250 + Math.floor(i / 3) * 150, w: 180, h: 130,
+    });
+  });
+  return { create };
+}
+
+function naiveSummary(items: Item[]): Summary {
+  const frames = [...new Set(items.map((i) => i.frame).filter(Boolean))];
+  const verbs = /^(add|fix|ship|move|plan|review|write|test|freeze|talk|set|create|reduce|improve|follow)\b/i;
+  return {
+    summary:
+      `The board has ${items.length} items` +
+      (frames.length ? ` across ${frames.length} sections: ${frames.slice(0, 5).join(', ')}.` : '.') +
+      ' AI summary is offline right now, so this is a quick count; the action items below are notes that read like tasks.',
+    actionItems: items.filter((i) => verbs.test(i.text.trim())).slice(0, 6).map((i) => ({ text: i.text.trim().slice(0, 160), owner: '' })),
+  };
+}

@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import { keyBetween, objectsOf } from '@mirro/shared';
+import { layoutGraph, parseArrows } from '../src/ai/diagram.js';
+import { keywordClusters, repairThemes } from '../src/ai/cluster.js';
+import { api, evalSession, TestClient, waitFor } from './helpers.js';
+
+describe('pure pieces', () => {
+  it('keyBetween always lands strictly between its neighbours', () => {
+    let lo: string | null = null;
+    const keys: string[] = [];
+    for (let i = 0; i < 200; i++) keys.push((lo = keyBetween(lo, null)));
+    expect([...keys].sort()).toEqual(keys);
+    // squeeze between two adjacent keys many times over
+    let a = 'a', b = 'b';
+    for (let i = 0; i < 50; i++) {
+      const m = keyBetween(a, b);
+      expect(a < m && m < b).toBe(true);
+      b = m;
+    }
+  });
+
+  it('repairs themes that drop or duplicate notes', () => {
+    const notes = ['1', '2', '3'].map((id) => ({ id, text: id, x: 0, y: 0, w: 1, h: 1 }));
+    const fixed = repairThemes({ themes: [{ label: 'A', noteIds: ['1', '1', 'ghost'] }, { label: 'B', noteIds: ['1', '2'] }] }, notes);
+    const all = fixed.themes.flatMap((t) => t.noteIds);
+    expect(all.sort()).toEqual(['1', '2', '3']);
+  });
+
+  it('offline clustering groups notes that share words', () => {
+    const t = keywordClusters([
+      { id: 'a', text: 'Deploys are slow', x: 0, y: 0, w: 1, h: 1 },
+      { id: 'b', text: 'Slow deploys on Friday', x: 0, y: 0, w: 1, h: 1 },
+      { id: 'c', text: 'Great team lunch', x: 0, y: 0, w: 1, h: 1 },
+    ]);
+    const withA = t.themes.find((th) => th.noteIds.includes('a'))!;
+    expect(withA.noteIds).toContain('b');
+    expect(withA.noteIds).not.toContain('c');
+  });
+
+  it('lays a graph out left to right and connects real objects', () => {
+    const plan = layoutGraph(parseArrows('Client -> API -> DB\nAPI -> Cache'), { x: 0, y: 0 });
+    const boxes = plan.create.filter((o) => o.type !== 'connector' && o.type !== 'frame');
+    const byText = Object.fromEntries(boxes.map((o) => [o.text, o]));
+    expect(byText.Client.x).toBeLessThan(byText.API.x);
+    expect(byText.API.x).toBeLessThan(byText.DB.x);
+    const ids = new Set(boxes.map((b) => b.id));
+    for (const c of plan.create.filter((o) => o.type === 'connector')) {
+      expect(ids.has(c.from!) && ids.has(c.to!)).toBe(true);
+    }
+  });
+
+  it('survives cycles in the graph', () => {
+    const plan = layoutGraph(parseArrows('A -> B -> C -> A'), { x: 0, y: 0 });
+    expect(plan.create.filter((o) => o.type === 'rect')).toHaveLength(3);
+  });
+});
+
+describe('AI facilitator end to end (offline fallback, no API key needed)', () => {
+  it('clusters notes as one synced edit and can be reverted for everyone', async () => {
+    const s = await evalSession();
+    const texts = ['Deploys are slow', 'Slow deploy pipeline', 'Great team lunch', 'Lunch was fun'];
+    const ids: string[] = [];
+    for (const [i, text] of texts.entries()) {
+      ids.push((await api('POST', `/api/boards/${s.board_id}/objects`, s.editor_token, { type: 'sticky', x: i * 300, y: 0, text })).data.id);
+    }
+    const watcher = new TestClient(s.board_id, s.viewer_token);
+    await watcher.connect();
+
+    expect((await api('POST', `/api/boards/${s.board_id}/ai`, s.viewer_token, { kind: 'cluster', objectIds: ids })).status).toBe(403);
+    const job = await api('POST', `/api/boards/${s.board_id}/ai`, s.editor_token, { kind: 'cluster', objectIds: ids });
+    expect(job.status).toBe(202);
+
+    // frames appear on a client that never asked for anything
+    await waitFor(() => [...objectsOf(watcher.doc).values()].some((m) => m.get('type') === 'frame'), 15_000);
+    const jobs = await api('GET', `/api/boards/${s.board_id}/ai/jobs`, s.viewer_token);
+    expect(jobs.data.jobs[0].kind).toBe('cluster');
+
+    let status = '';
+    for (let i = 0; i < 40 && status !== 'done'; i++) {
+      status = (await api('GET', `/api/boards/${s.board_id}/ai/jobs`, s.viewer_token)).data.jobs[0].status;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(status).toBe('done');
+
+    expect((await api('POST', `/api/boards/${s.board_id}/ai/jobs/${job.data.id}/revert`, s.owner_token)).status).toBe(200);
+    await waitFor(() => ![...objectsOf(watcher.doc).values()].some((m) => m.get('type') === 'frame'));
+    // the notes went back where they were
+    expect(objectsOf(watcher.doc).get(ids[2])!.get('x')).toBe(600);
+    watcher.disconnect();
+  });
+
+  it('draws a diagram from text', async () => {
+    const s = await evalSession();
+    await api('POST', `/api/boards/${s.board_id}/ai`, s.editor_token, { kind: 'diagram', prompt: 'Browser -> API -> Postgres', at: { x: 0, y: 0 } });
+    const c = new TestClient(s.board_id, s.viewer_token);
+    await c.connect();
+    await waitFor(() => [...objectsOf(c.doc).values()].filter((m) => m.get('type') === 'connector').length === 2, 15_000);
+    c.disconnect();
+  });
+});
