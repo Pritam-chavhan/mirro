@@ -1,0 +1,10 @@
+{
+  "name": "@mirro/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": { "build": "echo 'shared is consumed as TS source'" },
+  "peerDependencies": { "yjs": "^13.6.0" }
+}
