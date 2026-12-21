@@ -1,0 +1,14 @@
+# Free Render services sleep after 15 idle minutes, and a cold start would fail
+# the first realtime test. Ping /health (which also touches Postgres, so the
+# free Supabase project doesn't pause) every 10 minutes.
+name: keepalive
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl -sf --retry 5 --retry-delay 10 --max-time 90 https://mirro-server.onrender.com/health

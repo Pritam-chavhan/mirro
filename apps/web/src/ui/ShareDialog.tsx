@@ -22,9 +22,12 @@ export function ShareDialog({ boardId, onClose }: { boardId: string; onClose: ()
 
   async function create() {
     const link = await api<Link>('POST', `/boards/${boardId}/share-links`, { role });
-    await navigator.clipboard?.writeText(url(link.token)).catch(() => {});
-    toast(`Link copied. Anyone who opens it joins as ${role}.`);
     load();
+    // clipboard can hang on a permission prompt, so don't wait on it
+    navigator.clipboard?.writeText(url(link.token)).then(
+      () => toast(`Link copied. Anyone who opens it joins as ${role}.`),
+      () => toast('Link created, copy it from the list below'),
+    );
   }
 
   async function changeRole(m: Member, next: string) {

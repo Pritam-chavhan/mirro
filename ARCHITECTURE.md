@@ -1,0 +1,186 @@
+# Mirro architecture
+
+```
+ browser (React + Canvas2D)                     Postgres (Supabase)
+ ┌──────────────────────────┐                  ┌───────────────────────────┐
+ │ Y.Doc  ◄── IndexedDB      │   ws /sync/:id   │ board_snapshots           │
+ │ UndoManager (per user)    │◄───────────────► │ board_updates (append log)│
+ │ Awareness (cursors, sel.) │                  │ board_versions            │
+ └──────────────────────────┘                  │ comments, notifications   │
+            │ REST /api                         │ ai_jobs  (queue)          │
+            ▼                                   └───────────▲───────────────┘
+ ┌──────────────────────────┐   LISTEN/NOTIFY               │
+ │ sync + API server (Node) │◄──────────────────────────────┤
+ │  rooms: one Y.Doc/board  │                               │
+ │  roles checked here      │        ┌──────────────────────┴──┐
+ └───────────▲──────────────┘        │ AI worker (Node)         │
+             │ Redis pub/sub          │  claims jobs, calls      │
+             ▼ (only with 2+ inst.)   │  Gemini, writes a plan   │
+     other server instances          └─────────────────────────┘
+```
+
+Five pieces, as the brief asks: web client, realtime sync server, persistence, an API, and an async AI worker.
+The API and the sync server are one process on purpose: the REST endpoints write into the same in-memory
+`Y.Doc` the websockets read from, so "the test hooks must go through the same CRDT as the canvas" is true
+by construction, not by keeping two things in step.
+
+## The data model
+
+A board is one `Y.Doc`. Inside it, `doc.getMap('objects')` maps object id to a nested `Y.Map` of fields
+(`type, x, y, w, h, text, color, z, from, to`).
+
+Why a nested map per object instead of one JSON value per object: two people editing the *same* sticky
+at the same time. If Asha drags it while Ravi retypes it, the doc gets `x/y` from Asha and `text` from
+Ravi. With a JSON value, one of them would overwrite the whole object and the other edit would vanish.
+`test/realtime.test.ts` has a test for exactly this.
+
+Draw order is a fractional index string (`z`). "Bring to front" picks a key after the current top, so two
+people reordering at once never need to renumber everything. Frames are always drawn first since they are
+backgrounds.
+
+## How a conflict resolves
+
+Yjs is an operation-based CRDT. Every insert gets a unique id `(clientID, clock)`. For a map key, each
+`set` is an item linked into that key's history. When two clients set the same key concurrently, both
+items exist; every replica picks the same winner by a deterministic rule (the item from the client with the
+higher clientID wins among concurrent ones). No server decides, there is no lock, and replicas that have
+seen the same set of updates are identical. Our test makes 6 clients and 60 REST calls write at once, then
+checks all replicas are byte-for-byte equal.
+
+So the conflict rules in Mirro are:
+
+| Concurrent edits | Result |
+| --- | --- |
+| Different fields of one object (move + retype) | both kept |
+| Same field of one object (two people drag it) | one value wins, the same on every screen |
+| Delete vs edit | the delete wins (the object's map is gone) |
+| Creates anywhere | all kept, ids are random so they never collide |
+
+Text inside an object is a plain string, so two people typing in the *same* sticky at the same instant
+resolves last-writer-wins for that field. Using `Y.Text` would merge characters instead; it was a
+conscious trade-off for a simpler renderer and REST API, and it's the first thing I'd change.
+
+## Sync protocol
+
+`/sync/:boardId?token=…` speaks y-protocols with two extra message types:
+
+| tag | direction | payload |
+| --- | --- | --- |
+| 0 SYNC | both | y-protocols sync (step 1, step 2, update) |
+| 1 AWARENESS | both | cursor, name, colour, selection |
+| 2 EVENT | server → client | JSON: comment added, mention, AI progress, restore, role change |
+| 3 AI_UPDATE | server → client | requester id, job id, Yjs update |
+
+On connect the client sends its state vector (step 1); the server answers with what the client is missing
+(step 2) and its own state vector; the client sends back what the server is missing. That one handshake is
+also the whole reconnect story: offline edits are just updates the server hasn't seen yet.
+
+**Permissions on the socket.** Viewers and commenters get step 1 answered (they can read) but any step 2
+or update they send is dropped by `Room.handleMessage`. The client hides the tools too, but the server
+doesn't trust that. If an owner changes someone's role, the live socket picks it up without reconnecting.
+
+## Offline and reconnect
+
+The client writes every update to IndexedDB (`y-indexeddb`) as well as the socket. If the network drops,
+editing continues against the local doc and the status pill says "Offline, saving locally". The provider
+reconnects with exponential backoff plus jitter (so a server restart isn't hit by every client in the same
+second), and the normal handshake merges both directions. Closing the tab while offline is fine: the edits
+are in IndexedDB and go up next time the board opens. There's a "go offline" toggle on the status pill so
+this can be shown without pulling a cable.
+
+## Storage: snapshots plus incremental updates
+
+```
+board_snapshots(board_id, data, upto_id)     one row per board
+board_updates(id bigserial, board_id, data)  append-only log after the snapshot
+```
+
+* Updates from a room are buffered for 250 ms, merged with `Y.mergeUpdates` and written as one row.
+  During a drag that's ~4 rows a second instead of 60.
+* Every 300 rows the room compacts: read the current max update id, encode the full doc, upsert the
+  snapshot with `upto_id = that id`, delete updates `<= that id`. Rows appended while this runs have a
+  higher id, survive the delete, and are replayed on the next load. Because Yjs updates are idempotent and
+  commutative, applying an update that's also inside the snapshot is harmless, so there is no race to lose
+  data in.
+* Loading a board is one snapshot read plus at most ~300 small rows. A 2,000-object board is ~120 KB and
+  syncs to a fresh client in well under a second (`performance` test).
+* When the last person leaves, the room flushes, compacts and unloads after a minute.
+* If a write fails the batch goes back in the buffer and is retried; we never drop an update.
+* On SIGTERM (deploys) every room flushes before the process exits.
+
+## Version history and restore
+
+Versions are full doc snapshots in `board_versions`: autosaved every 10 minutes while a board changes, saved
+by hand, and saved right before any restore. Restore is not a rewind. The server loads the old version into
+a scratch doc, diffs it against the live doc, and writes the difference as one normal transaction. So
+everyone sees it live, an offline client's edits still merge on top later, and a restore can itself be
+restored away.
+
+## The AI facilitator
+
+```
+editor clicks "Cluster"            ai_jobs row (queued)              worker
+POST /boards/:id/ai  ──────────►   input = snapshot of the  ──────►  claims with FOR UPDATE SKIP LOCKED
+                                   selected notes                    calls Gemini (JSON schema)
+                                                                     validates with zod, repairs
+                                                                     writes plan, NOTIFY ai_ready
+sync server ◄──────────────────────────────────────────────────────┘
+  applies the plan in ONE transaction, origin = {ai, jobId, requestedBy}
+  stores the inverse, broadcasts AI_UPDATE + progress events
+```
+
+* **Async with progress.** The worker updates `progress` and `NOTIFY ai_progress`; every server instance
+  relays that to its sockets. The panel shows a progress bar for everyone on the board.
+* **The worker never touches the live doc.** It only produces a plan (`create[]`, `patch[]`, `comments[]`).
+  The sync server applies it. So the worker can crash, be slow, or run on another machine without any risk
+  to realtime editing.
+* **It lands as a normal CRDT edit.** Everyone's canvas updates through the same path as a human edit.
+* **Undoable for everyone.** Two layers:
+  1. The person who asked gets the update tagged as `AI_UPDATE` with their user id. Their client applies it
+     with the `MY_AI` origin, which their `Y.UndoManager` tracks. Ctrl+Z removes the AI's work, and only
+     the AI's work, not someone else's edits that happened meanwhile (Yjs undo is selective by origin).
+  2. Everyone else, or anyone later, can press "Revert for everyone". When the server applied the job it
+     stored an inverse (ids it created, previous values of fields it changed). Revert replays that as a new
+     transaction. Objects deleted since are skipped instead of resurrected.
+* **The model never does geometry.** For text-to-diagram Gemini returns nodes and edges only; a small layered
+  layout (longest-path ranks, barycentre ordering) places them. For clustering it returns note ids per theme;
+  we lay out frames and move the notes. LLMs are unreliable with coordinates and this keeps output tidy and
+  deterministic.
+* **Free tier reality.** Gemini's free tier allows a few requests a minute. The worker runs 2 jobs at a time,
+  retries 429s with backoff, and if the model is unavailable it falls back to local heuristics (keyword
+  grouping, an `A -> B -> C` parser) and says so in the job message. The feature degrades instead of failing.
+* Jobs stuck in `running` for 3 minutes (worker died) go back to `queued`. Results that finished while no
+  server was listening are applied at startup.
+
+## Scaling to two instances (bonus)
+
+With `REDIS_URL` set, each room subscribes to `mirro:board:<id>`. Updates, awareness and events are
+published with an instance id and applied by the other instances (without re-persisting them: the instance
+that produced an update owns writing it). When a room loads on an instance it publishes a `hello` with its
+state vector and peers answer with anything it missed between its DB read and its subscription going live.
+AI jobs are applied exactly once: `update ai_jobs set status='applying' where status='ready'` has one winner.
+
+## Performance at 2,000 objects
+
+* The renderer is Canvas2D, not DOM/SVG. It culls to the viewport, caches text wrapping per
+  `(id, text, width)`, and below 35% zoom draws text as grey bars (unreadable anyway).
+* `Scene` mirrors the Y.Doc into plain objects incrementally: a transaction only re-reads the objects it
+  touched, and only re-sorts when `z` or membership changed.
+* Pointer handling lives outside React. Panning never causes a React render.
+* Measured in headless Chrome at 1440×900 with 2,000 objects: median frame 16.7 ms, p95 under 19 ms
+  while panning, both zoomed out and in.
+
+## Security notes
+
+* Roles are resolved in one function (`access.ts`) and checked by every route and the socket upgrade.
+* A board you can't access returns 404, not 403, so ids can't be probed.
+* Mentions are re-checked server-side: you can only notify people who can open the board.
+* Zod validates every body; PATCH has no defaults so it can't reset fields you didn't send (this was a real
+  bug, see README).
+* The eval hooks only exist when `EVAL_HOOKS=1`.
+
+## What I'd do next
+
+* `Y.Text` for object text, for character-level merging.
+* A spatial index (R-tree) for hit-testing past ~20k objects.
+* Run the worker as its own service instead of a second process in the same container (free hosting limit).

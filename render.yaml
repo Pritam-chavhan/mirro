@@ -1,0 +1,26 @@
+# Render blueprint: one free web service running the sync/API server and the
+# AI worker as two processes (apps/server/src/launch.ts).
+services:
+  - type: web
+    name: mirro-server
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --include=dev
+    startCommand: npm run start:all -w apps/server
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: EVAL_HOOKS
+        value: "1"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: WEB_ORIGIN
+        value: https://mirro-board.vercel.app
+      - key: DATABASE_URL
+        sync: false # Supabase session pooler URL (port 5432, needed for LISTEN/NOTIFY)
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: REDIS_URL
+        sync: false # optional, only for running 2+ instances

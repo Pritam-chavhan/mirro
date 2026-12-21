@@ -7,7 +7,8 @@
     "start": "tsx src/index.ts",
     "worker": "tsx src/worker/index.ts",
     "dev:worker": "tsx watch src/worker/index.ts",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "start:all": "node --import tsx src/launch.ts"
   },
   "dependencies": {
     "@mirro/shared": "*",

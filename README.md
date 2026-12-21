@@ -1,0 +1,118 @@
+# Mirro
+
+A realtime collaborative whiteboard with an AI facilitator. Many people edit one infinite canvas at once,
+offline edits merge when you come back, and a facilitator groups sticky notes into themes, turns a sentence
+into an editable diagram, and summarises the board into action items.
+
+**Live:** https://mirro-board.vercel.app · **API:** https://mirro-server.onrender.com/health
+
+Built for India AI Open, Round 2 (Full Stack, Scale).
+
+## What's in it
+
+| | |
+| --- | --- |
+| Workspaces and roles | email or one-click guest sign-in, workspaces, boards, owner / editor / commenter / viewer enforced on the server (REST *and* websocket), share links per role, live role changes |
+| Canvas | infinite pan and zoom, sticky notes, rectangles, ellipses, text, connectors, frames; select, marquee, move, resize, multi-select; per-user undo/redo; copy, paste, duplicate, nudge; moving a frame carries its contents |
+| Realtime | Yjs CRDT over our own websocket provider, live cursors with names, everyone's selection shown in their colour |
+| Offline | edits are kept in IndexedDB and merged on reconnect; a "go offline" switch on the status pill to demo it |
+| Persistence and history | Postgres snapshot + incremental update log with compaction; autosaved and named versions; restore as a forward edit |
+| Comments | threads on objects or the board, @mentions with an autocomplete, replies, resolve, notifications with a bell and live toasts |
+| AI facilitator | cluster selected notes into labelled frames, text to diagram, board summary with action items; async with progress, lands as a CRDT edit, Ctrl+Z for the requester and "revert for everyone" |
+| Good to have | export to PNG, SVG and PDF; retro, user journey and system design templates; smooth at 2,000 objects |
+| Bonus | voice to sticky notes, "critique my design" (AI leaves review comments on your shapes), Redis pub/sub for running 2+ server instances |
+
+## Running it locally
+
+Needs Node 22 and Postgres.
+
+```bash
+npm install
+cp .env.example apps/server/.env   # or export the variables
+createdb mirro
+
+npm run dev -w apps/server         # API + sync on :4000
+npm run dev:worker -w apps/server  # AI worker
+npm run dev -w apps/web            # http://localhost:5173
+```
+
+Without `GEMINI_API_KEY` the facilitator still works using local fallbacks (keyword grouping, an
+`A -> B -> C` diagram parser) and says so in the job message.
+
+## Tests
+
+```bash
+EVAL_HOOKS=1 npm run start:all -w apps/server &   # tests run against a live server
+npm test
+MIRRO_URL=https://mirro-server.onrender.com npm test   # or against the deployment
+```
+
+What they cover (`apps/server/test`):
+
+* 6 websocket clients and 60 parallel REST writes on one board: nothing lost, all replicas identical
+* two people editing different fields of the same object at once: both edits survive
+* a client goes offline, edits, reconnects: everything merges
+* viewer/commenter can't write over REST, and a viewer's websocket writes are dropped by the server
+* PATCH only changes the fields it sends
+* restoring a version reaches a connected client live
+* a 2,000-object board syncs to a fresh client in under 2 s
+* AI: clustering end to end (applied, visible to a client that didn't ask, reverted for everyone), text to
+  diagram, the layout and repair logic
+
+CI runs typecheck, the full suite against a Postgres service, and the web build on every push.
+
+## Test hooks
+
+Enabled with `EVAL_HOOKS=1` (on in the deployment):
+
+```
+POST  /api/eval/session                 -> { board_id, owner_token, editor_token, commenter_token, viewer_token }
+GET   /api/boards/:board_id/objects     -> { objects: [{ id, type, x, y, w, h, text, ... }] }
+POST  /api/boards/:board_id/objects     { type, x, y, w, h, text } -> { id }
+PATCH /api/boards/:board_id/objects/:id { any of the fields }
+```
+
+All with `Authorization: Bearer <token>`. They write into the same `Y.Doc` as the canvas, so open browsers
+see the change in the same tick.
+
+## Deployment (all free tiers)
+
+| piece | where |
+| --- | --- |
+| web | Vercel (`apps/web`) |
+| sync/API server + AI worker | Render free web service, two processes via `src/launch.ts` (`render.yaml`) |
+| Postgres | Supabase, through the **session** pooler: `LISTEN/NOTIFY` doesn't work through a transaction pooler |
+| keep-awake | GitHub Actions pings `/health` every 10 minutes so the free instance never cold-starts during a test |
+| AI | Gemini 2.5 Flash, free tier |
+
+## Things that broke, and what I changed
+
+* **PATCH reset sizes.** My first PATCH schema was `createBody.partial()`. Zod still applies `.default()`
+  inside `.partial()`, so `PATCH {x: 50}` also set `w: 160, h: 100, text: ''`. The test suite now has a
+  case for it and the PATCH schema has no defaults at all.
+* **Share dialog froze in headless Chrome.** `await navigator.clipboard.writeText()` never resolves when the
+  permission prompt can't show. The link list now refreshes first and the clipboard is fire-and-forget.
+* **The AI echo.** Clients applied AI updates and then sent them straight back to the server. Harmless (Yjs
+  ignores duplicates), but every AI result crossed the network twice. The provider now skips echoing remote
+  and AI origins.
+
+## Repo layout
+
+```
+apps/server     Express API, websocket sync, persistence, AI worker
+  src/sync        rooms, websocket handling, Postgres storage, Redis bus
+  src/routes      REST endpoints
+  src/ai          Gemini client, clustering, diagram layout, summary, critique
+  src/worker      the job runner
+apps/web        React app
+  src/canvas      controller (input), renderer (Canvas2D), scene mirror, geometry
+  src/sync        websocket + IndexedDB provider
+  src/ui          panels, toolbar, dialogs
+packages/shared  board object model, roles, protocol constants
+```
+
+## Tools used
+
+Built with help from an AI coding assistant (Claude), as the contest rules allow. The design decisions and
+trade-offs are written up in ARCHITECTURE.md, and every part of the code is something I've reviewed and can
+explain.
