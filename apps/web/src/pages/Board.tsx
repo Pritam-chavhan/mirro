@@ -1,0 +1,173 @@
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { canComment, canEdit, canManage, type BoardEvent, type Role } from '@mirro/shared';
+import { api, session } from '../lib/api';
+import { BoardProvider } from '../sync/provider';
+import { Scene } from '../canvas/scene';
+import { CanvasController } from '../canvas/controller';
+import { colorFor } from '../lib/colors';
+import { Toolbar } from '../ui/Toolbar';
+import { SelectionBar } from '../ui/SelectionBar';
+import { TextEditor } from '../ui/TextEditor';
+import { Presence } from '../ui/Presence';
+import { StatusPill } from '../ui/StatusPill';
+import { SidePanel, type PanelTab } from '../ui/SidePanel';
+import { ShareDialog } from '../ui/ShareDialog';
+import { ExportMenu } from '../ui/ExportMenu';
+import { Notifications } from '../ui/Notifications';
+import { CommentPins } from '../ui/CommentPins';
+import { Toasts, toast } from '../ui/Toasts';
+import { Logo } from '../ui/Logo';
+import { useComments } from '../ui/useComments';
+
+interface BoardInfo { id: string; title: string; role: Role }
+
+export function BoardPage() {
+  const { boardId } = useParams() as { boardId: string };
+  const [info, setInfo] = useState<BoardInfo | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    setInfo(null);
+    api<{ board: BoardInfo }>('GET', `/boards/${boardId}`)
+      .then((r) => setInfo(r.board))
+      .catch((e) => setError(e.message));
+  }, [boardId]);
+
+  if (error) return <div className="center-page"><p className="error">{error}</p><Link to="/">Back to boards</Link></div>;
+  if (!info) return <div className="center-page"><p className="muted">Opening board…</p></div>;
+  return <BoardView key={boardId} info={info} />;
+}
+
+function BoardView({ info }: { info: BoardInfo }) {
+  const user = session.user!;
+  const [role, setRole] = useState<Role>(info.role);
+  const [title, setTitle] = useState(info.title);
+  const provider = useMemo(() => new BoardProvider(info.id, user.id), [info.id, user.id]);
+  const scene = useMemo(() => new Scene(provider.doc), [provider]);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [ctl, setCtl] = useState<CanvasController | null>(null);
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [panel, setPanel] = useState<PanelTab | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const comments = useComments(info.id);
+
+  // wire up the canvas controller once the <canvas> exists
+  useEffect(() => {
+    const c = new CanvasController(canvasRef.current!, provider, scene, { id: user.id, name: user.name, color: colorFor(user.id) });
+    c.onChange = rerender;
+    c.onEditRequest = (id) => setEditingId(id || null);
+    const ro = new ResizeObserver(([entry]) => c.setSize(entry.contentRect.width, entry.contentRect.height));
+    ro.observe(hostRef.current!);
+    setCtl(c);
+    return () => {
+      ro.disconnect();
+      c.destroy();
+    };
+  }, [provider, scene, user.id, user.name]);
+
+  useEffect(() => () => { scene.destroy(); provider.destroy(); }, [provider, scene]);
+  useEffect(() => provider.subscribe(rerender), [provider]);
+  useEffect(() => {
+    if (ctl) {
+      ctl.readOnly = !canEdit(role);
+      if (ctl.readOnly) ctl.setTool('select');
+    }
+  }, [ctl, role]);
+
+  useEffect(() => provider.onEvent((e: BoardEvent) => {
+    if (e.kind === 'role') {
+      setRole(e.role as Role);
+      toast(`Your role on this board is now ${e.role}`);
+    }
+    if (e.kind === 'restored') toast(`${e.by} restored an earlier version`);
+    if (e.kind === 'comment') comments.refresh();
+    if (e.kind === 'ai_job' && e.requestedBy === user.id && e.status === 'done') {
+      toast(e.message ?? 'The facilitator finished', { label: 'Undo', run: () => provider.undo.undo() });
+    }
+    if (e.kind === 'ai_job' && e.requestedBy === user.id && e.status === 'failed') toast(e.message ?? 'The AI job failed');
+  }), [provider, comments, user.id]);
+
+  const clusterSelection = useCallback(async () => {
+    if (!ctl) return;
+    setPanel('ai');
+    const ids = [...ctl.selected].filter((id) => scene.get(id)?.type === 'sticky');
+    await api('POST', `/boards/${info.id}/ai`, { kind: 'cluster', objectIds: ids }).catch((err) => toast(err.message));
+  }, [ctl, scene, info.id]);
+
+  const openComments = useCallback((objectId: string | null) => {
+    if (objectId) ctl?.select([objectId]);
+    setPanel('comments');
+  }, [ctl]);
+
+  async function rename(next: string) {
+    const t = next.trim();
+    if (!t || t === info.title) return;
+    setTitle(t);
+    await api('PATCH', `/boards/${info.id}`, { title: t }).catch((e) => toast(e.message));
+  }
+
+  return (
+    <div className="board">
+      <header className="topbar">
+        <div className="row gap">
+          <Link to="/" className="home" title="All boards"><Logo small /></Link>
+          <input
+            className="title-input"
+            defaultValue={title}
+            disabled={!canEdit(role)}
+            onBlur={(e) => rename(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+            aria-label="Board title"
+          />
+          <span className={`role role-${role}`}>{role}</span>
+        </div>
+        <div className="row gap">
+          <StatusPill provider={provider} />
+          <Presence provider={provider} onJump={(p) => ctl && (ctl.cam.x = p.x - 400, ctl.cam.y = p.y - 300, ctl.invalidate())} />
+          <Notifications boardId={info.id} provider={provider} onOpen={(objectId) => { if (objectId) ctl?.centerOn(objectId); setPanel('comments'); }} />
+          {ctl && <ExportMenu scene={scene} title={title} />}
+          {canManage(role) && <button className="primary" onClick={() => setSharing(true)}>Share</button>}
+        </div>
+      </header>
+
+      <div className="board-body">
+        <div className="canvas-host" ref={hostRef}>
+          <canvas ref={canvasRef} />
+          {ctl && (
+            <>
+              <Toolbar ctl={ctl} readOnly={!canEdit(role)} />
+              <SelectionBar ctl={ctl} scene={scene} role={role} onComment={openComments} onAi={clusterSelection} />
+              <CommentPins ctl={ctl} comments={comments.list} onOpen={openComments} />
+              {editingId && canEdit(role) && <TextEditor ctl={ctl} provider={provider} scene={scene} id={editingId} onDone={() => setEditingId(null)} />}
+              <div className="zoom-controls">
+                <button onClick={() => ctl.zoomBy(1 / 1.2)} aria-label="Zoom out">−</button>
+                <button onClick={() => ctl.zoomToFit()} title="Zoom to fit (Shift+1)">{Math.round(ctl.cam.zoom * 100)}%</button>
+                <button onClick={() => ctl.zoomBy(1.2)} aria-label="Zoom in">+</button>
+              </div>
+              {!provider.synced && provider.status !== 'offline' && <div className="loading-veil">Loading board…</div>}
+            </>
+          )}
+        </div>
+        {ctl && (
+          <SidePanel
+            tab={panel}
+            onTab={setPanel}
+            boardId={info.id}
+            ctl={ctl}
+            scene={scene}
+            provider={provider}
+            role={role}
+            comments={comments}
+            canComment={canComment(role)}
+          />
+        )}
+      </div>
+
+      {sharing && <ShareDialog boardId={info.id} onClose={() => setSharing(false)} />}
+      <Toasts />
+    </div>
+  );
+}
