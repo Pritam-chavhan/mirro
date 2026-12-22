@@ -94,6 +94,15 @@ export function SessionBar({ provider, ctl, userId, canRun }: {
         ) : null}
       </div>
 
+      {canRun && (
+        <div className="session-group">
+          <button className={ctl.spotlight ? 'on' : ''} onClick={() => ctl.setSpotlight(!ctl.spotlight)}
+            title="Everyone's screen follows yours until you stop">
+            {ctl.spotlight ? 'Stop presenting' : 'Present'}
+          </button>
+        </div>
+      )}
+
       <div className="session-group">
         {voting?.active ? (
           <>

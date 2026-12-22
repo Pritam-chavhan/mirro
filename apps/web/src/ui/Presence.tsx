@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react';
 import type { BoardProvider } from '../sync/provider';
 import { initials } from '../lib/colors';
 
-interface Person { clientId: number; id: string; name: string; color: string; cursor?: { x: number; y: number } }
+interface Person { clientId: number; id: string; name: string; color: string }
 
-export function Presence({ provider, onJump }: { provider: BoardProvider; onJump: (p: { x: number; y: number }) => void }) {
+export function Presence({ provider, following, onFollow }: {
+  provider: BoardProvider; following: number | null; onFollow: (clientId: number | null) => void;
+}) {
   const [people, setPeople] = useState<Person[]>([]);
 
   useEffect(() => {
@@ -15,7 +17,7 @@ export function Presence({ provider, onJump }: { provider: BoardProvider; onJump
         // one avatar per person, even with the board open in two tabs
         if (!s.user || seen.has(s.user.id)) return;
         seen.add(s.user.id);
-        list.push({ clientId, ...s.user, cursor: s.cursor ?? undefined });
+        list.push({ clientId, ...s.user });
       });
       setPeople(list);
     };
@@ -30,10 +32,10 @@ export function Presence({ provider, onJump }: { provider: BoardProvider; onJump
       {shown.map((p) => (
         <button
           key={p.clientId}
-          className="avatar"
-          style={{ background: p.color }}
-          title={p.clientId === provider.doc.clientID ? `${p.name} (you)` : `${p.name}, click to jump to their cursor`}
-          onClick={() => p.cursor && onJump(p.cursor)}
+          className={`avatar ${following === p.clientId ? 'following' : ''}`}
+          style={{ background: p.color, ['--ring' as string]: p.color }}
+          title={p.clientId === provider.doc.clientID ? `${p.name} (you)` : following === p.clientId ? `Stop following ${p.name}` : `Follow ${p.name}'s view`}
+          onClick={() => p.clientId !== provider.doc.clientID && onFollow(following === p.clientId ? null : p.clientId)}
         >
           {initials(p.name)}
         </button>

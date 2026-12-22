@@ -34,6 +34,13 @@ export class CanvasController {
   selected = new Set<string>();
   editingId: string | null = null;
   readOnly = false;
+  /** awareness client id of the person whose view we're following, if any */
+  following: number | null = null;
+  /** I asked everyone to follow me */
+  spotlight = false;
+  /** spotlight requests I've waved away, so they don't grab my screen again */
+  private ignoredSpotlight = new Set<number>();
+  private lastViewport = '';
   /** set while dot voting is open: clicks on notes cast votes instead of selecting */
   voting: { perPerson: number } | null = null;
 
@@ -71,7 +78,10 @@ export class CanvasController {
       votesOf(provider.doc).unobserveDeep(onVotes);
       sessionOf(provider.doc).unobserve(onVotes);
     });
-    const onAwareness = () => this.invalidate();
+    const onAwareness = () => {
+      this.followTick();
+      this.invalidate();
+    };
     provider.awareness.on('change', onAwareness);
     this.unsub.push(() => provider.awareness.off('change', onAwareness));
     provider.awareness.setLocalStateField('user', me);
@@ -122,6 +132,7 @@ export class CanvasController {
     });
     this.drawCursors();
     this.saveCamera();
+    this.broadcastViewport();
   };
 
   /**
@@ -134,6 +145,74 @@ export class CanvasController {
     if (!voting) return null;
     if (!voting.active) return { counts: voteTotals(this.provider.doc), mine: false };
     return { counts: votesFrom(this.provider.doc, this.me.id), mine: true };
+  }
+
+  // --- follow mode ---------------------------------------------------------------
+  // Everyone shares the rectangle of the board they're looking at (in awareness,
+  // so it's never stored). Following someone = copying their rectangle into our
+  // camera whenever it changes. Any pan or zoom of your own stops following, the
+  // same way FigJam does it, so you're never fighting the person you follow.
+
+  private broadcastViewport() {
+    const v = this.cam.viewport(this.width, this.height);
+    const key = `${Math.round(v.x)}|${Math.round(v.y)}|${Math.round(v.w)}`;
+    if (key === this.lastViewport) return;
+    this.lastViewport = key;
+    this.provider.awareness.setLocalStateField('viewport', { x: v.x, y: v.y, w: v.w, h: v.h });
+  }
+
+  follow(clientId: number | null) {
+    this.following = clientId === this.provider.doc.clientID ? null : clientId;
+    this.followTick();
+    this.invalidate();
+    this.onChange();
+  }
+
+  stopFollowing() {
+    if (this.following === null) return;
+    // if it was a spotlight that pulled me in, don't pull me back on the next update
+    const state = this.provider.awareness.getStates().get(this.following);
+    if (state?.spotlight) this.ignoredSpotlight.add(this.following);
+    this.follow(null);
+  }
+
+  setSpotlight(on: boolean) {
+    this.spotlight = on;
+    this.provider.awareness.setLocalStateField('spotlight', on || null);
+    this.onChange();
+  }
+
+  /** Who is asking everyone to follow them right now (first one wins). */
+  spotlighter(): { clientId: number; name: string } | null {
+    for (const [clientId, s] of this.provider.awareness.getStates()) {
+      if (clientId !== this.provider.doc.clientID && s.spotlight && s.user) return { clientId, name: s.user.name };
+    }
+    return null;
+  }
+
+  private followTick() {
+    if (this.following === null) {
+      const spot = this.spotlighter();
+      if (spot && !this.ignoredSpotlight.has(spot.clientId)) {
+        this.following = spot.clientId;
+        this.onChange();
+      } else return;
+    }
+    const state = this.provider.awareness.getStates().get(this.following!);
+    if (!state) {
+      // they left
+      this.following = null;
+      this.onChange();
+      return;
+    }
+    const v = state.viewport as { x: number; y: number; w: number; h: number } | undefined;
+    if (!v || !this.width) return;
+    // fit their whole view into ours, centred, even if our window is a different shape
+    const zoom = Math.min(this.width / v.w, this.height / v.h);
+    this.cam.zoom = zoom;
+    this.cam.x = v.x + v.w / 2 - this.width / 2 / zoom;
+    this.cam.y = v.y + v.h / 2 - this.height / 2 / zoom;
+    this.invalidate();
   }
 
   private remoteSelections() {
@@ -176,11 +255,13 @@ export class CanvasController {
   // --- camera persistence (per board, per browser) ----------------------------
 
   private cameraKey = () => `mirro.cam.${this.provider.boardId}`;
-  private savedAt = 0;
+  private saveTimer: number | undefined;
+  /** Debounced: the last position after a pan is the one that gets saved. */
   private saveCamera() {
-    if (performance.now() - this.savedAt < 500) return;
-    this.savedAt = performance.now();
-    localStorage.setItem(this.cameraKey(), JSON.stringify({ x: this.cam.x, y: this.cam.y, zoom: this.cam.zoom }));
+    window.clearTimeout(this.saveTimer);
+    this.saveTimer = window.setTimeout(() => {
+      localStorage.setItem(this.cameraKey(), JSON.stringify({ x: this.cam.x, y: this.cam.y, zoom: this.cam.zoom }));
+    }, 300);
   }
   private restoreCamera() {
     const raw = localStorage.getItem(this.cameraKey());
@@ -190,12 +271,14 @@ export class CanvasController {
   }
 
   zoomBy(factor: number) {
+    this.stopFollowing();
     this.cam.zoomAt(this.width / 2, this.height / 2, factor);
     this.invalidate();
     this.onChange();
   }
 
   zoomToFit() {
+    this.stopFollowing();
     const b = boundsOf(this.scene.list().filter((o) => o.type !== 'connector'));
     if (!b) return;
     const pad = 80;
@@ -402,6 +485,7 @@ export class CanvasController {
 
     switch (d.kind) {
       case 'pan':
+        this.stopFollowing();
         this.cam.x = d.cam.x - (e.clientX - d.start.x) / this.cam.zoom;
         this.cam.y = d.cam.y - (e.clientY - d.start.y) / this.cam.zoom;
         break;
@@ -501,6 +585,7 @@ export class CanvasController {
 
   private onWheel = (e: WheelEvent) => {
     e.preventDefault();
+    this.stopFollowing();
     const r = this.canvas.getBoundingClientRect();
     if (e.ctrlKey || e.metaKey) {
       // pinch on a trackpad arrives as ctrl+wheel
@@ -559,6 +644,7 @@ export class CanvasController {
       return this.deleteSelected();
     }
     if (key === 'escape') {
+      this.stopFollowing();
       this.select([]);
       return this.setTool('select');
     }

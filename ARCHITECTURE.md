@@ -72,6 +72,10 @@ Dot votes and the timer live in the same doc as the objects:
 * While voting is open each person sees only their own dots, to avoid anchoring on what's already winning.
 * Votes are not on the undo stack on purpose: Shift+click removes a dot.
 * The AI summary receives vote counts with each item and orders action items by them.
+* **Follow and present** use awareness only (never stored): each client publishes the rectangle it is
+  looking at. Following copies that rectangle into your camera, scaled to fit your window. "Present" sets a
+  `spotlight` flag in your awareness; everyone else auto-follows unless they've waved it away. Any pan or
+  zoom of your own stops following, so you never fight the presenter's camera.
 
 ## Sync protocol
 

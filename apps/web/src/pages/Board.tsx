@@ -20,6 +20,7 @@ import { Toasts, toast } from '../ui/Toasts';
 import { Logo } from '../ui/Logo';
 import { useComments } from '../ui/useComments';
 import { SessionBar } from '../ui/SessionBar';
+import { FollowBanner } from '../ui/FollowBanner';
 
 interface BoardInfo { id: string; title: string; role: Role }
 
@@ -135,7 +136,7 @@ function BoardView({ info, provider, scene }: { info: BoardInfo; provider: Board
         </div>
         <div className="row gap">
           <StatusPill provider={provider} />
-          <Presence provider={provider} onJump={(p) => ctl && (ctl.cam.x = p.x - 400, ctl.cam.y = p.y - 300, ctl.invalidate())} />
+          <Presence provider={provider} following={ctl?.following ?? null} onFollow={(id) => ctl?.follow(id)} />
           <Notifications boardId={info.id} provider={provider} onOpen={(objectId) => { if (objectId) ctl?.centerOn(objectId); setPanel('comments'); }} />
           {ctl && <ExportMenu scene={scene} title={title} />}
           {canManage(role) && <button className="primary" onClick={() => setSharing(true)}>Share</button>}
@@ -149,6 +150,7 @@ function BoardView({ info, provider, scene }: { info: BoardInfo; provider: Board
             <>
               <Toolbar ctl={ctl} readOnly={!canEdit(role)} />
               <SessionBar provider={provider} ctl={ctl} userId={user.id} canRun={canEdit(role)} />
+              <FollowBanner ctl={ctl} />
               <SelectionBar ctl={ctl} scene={scene} role={role} onComment={openComments} onAi={clusterSelection} />
               <CommentPins ctl={ctl} comments={comments.list} onOpen={openComments} />
               {editingId && canEdit(role) && <TextEditor ctl={ctl} provider={provider} scene={scene} id={editingId} onDone={() => setEditingId(null)} />}

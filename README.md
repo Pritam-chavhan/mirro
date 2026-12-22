@@ -20,7 +20,7 @@ Built for India AI Open, Round 2 (Full Stack, Scale).
 | Comments | threads on objects or the board, @mentions with an autocomplete, replies, resolve, notifications with a bell and live toasts |
 | AI facilitator | cluster selected notes into labelled frames, text to diagram, board summary with action items; async with progress, lands as a CRDT edit, Ctrl+Z for the requester and "revert for everyone" |
 | Good to have | export to PNG, SVG and PDF; retro, user journey and system design templates; smooth at 2,000 objects |
-| Facilitation | shared countdown timer (stores an end time, not ticks, so late joiners and reconnects are exact) and dot voting with hidden votes until reveal; the AI summary ranks action items by votes |
+| Facilitation | **Present**: everyone's screen follows the presenter (they can opt out with one click); click any avatar to follow that person's view; shared countdown timer (stores an end time, not ticks, so late joiners and reconnects are exact) and dot voting with hidden votes until reveal; the AI summary ranks action items by votes |
 | Bonus | voice to sticky notes, "critique my design" (AI leaves review comments on your shapes), Redis pub/sub for running 2+ server instances |
 
 ## Running it locally
