@@ -94,6 +94,11 @@ see the change in the same tick.
   seconds before the server had created the tables, crashed on `relation "ai_jobs" does not exist`, and only
   came back because `launch.ts` restarts crashed processes. The worker now runs the same migration itself; the
   migration takes a Postgres advisory lock, so two processes migrating at once is safe.
+* **Slow first open on the live server.** Measured from a browser in India, a 2,000-object board took 4.5 s
+  to open right after a deploy. Three causes stacked: the page waited for `GET /boards/:id` before even
+  opening the websocket, the Postgres pool closed idle connections after 10 s so the first request paid
+  for new TLS connections to the Supabase pooler, and every create sorted the whole board to find the
+  top z-key. After fixing all three: 1.4 s for a cold board, 0.6 s warm.
 * **Share dialog froze in headless Chrome.** `await navigator.clipboard.writeText()` never resolves when the
   permission prompt can't show. The link list now refreshes first and the clipboard is fire-and-forget.
 * **The AI echo.** Clients applied AI updates and then sent them straight back to the server. Harmless (Yjs

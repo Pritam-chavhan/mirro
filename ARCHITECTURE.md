@@ -169,6 +169,10 @@ AI jobs are applied exactly once: `update ai_jobs set status='applying' where st
 * Pointer handling lives outside React. Panning never causes a React render.
 * Measured in headless Chrome at 1440×900 with 2,000 objects: median frame 16.7 ms, p95 under 19 ms
   while panning, both zoomed out and in.
+* Measured on the live deployment from a browser in India (Vercel → Render Singapore → Supabase Singapore),
+  2,000 objects: page open to board drawn in 1.4 s when the board isn't in server memory, 0.6 s when it is.
+  The page starts the websocket sync in parallel with the board-info request, so a board open costs one
+  round trip, not two.
 
 ## Security notes
 
