@@ -24,27 +24,35 @@ interface BoardInfo { id: string; title: string; role: Role }
 
 export function BoardPage() {
   const { boardId } = useParams() as { boardId: string };
+  const user = session.user!;
   const [info, setInfo] = useState<BoardInfo | null>(null);
   const [error, setError] = useState('');
+  // Start syncing right away instead of after the board info request returns.
+  // The two used to run one after the other, which added a full round trip to
+  // every board open. The server still checks access on the socket itself.
+  const provider = useMemo(() => new BoardProvider(boardId, user.id), [boardId, user.id]);
+  const scene = useMemo(() => new Scene(provider.doc), [provider]);
+  useEffect(() => () => { scene.destroy(); provider.destroy(); }, [provider, scene]);
 
   useEffect(() => {
     setInfo(null);
     api<{ board: BoardInfo }>('GET', `/boards/${boardId}`)
       .then((r) => setInfo(r.board))
-      .catch((e) => setError(e.message));
-  }, [boardId]);
+      .catch((e) => {
+        provider.destroy();
+        setError(e.message);
+      });
+  }, [boardId, provider]);
 
   if (error) return <div className="center-page"><p className="error">{error}</p><Link to="/">Back to boards</Link></div>;
   if (!info) return <div className="center-page"><p className="muted">Opening board…</p></div>;
-  return <BoardView key={boardId} info={info} />;
+  return <BoardView key={boardId} info={info} provider={provider} scene={scene} />;
 }
 
-function BoardView({ info }: { info: BoardInfo }) {
+function BoardView({ info, provider, scene }: { info: BoardInfo; provider: BoardProvider; scene: Scene }) {
   const user = session.user!;
   const [role, setRole] = useState<Role>(info.role);
   const [title, setTitle] = useState(info.title);
-  const provider = useMemo(() => new BoardProvider(info.id, user.id), [info.id, user.id]);
-  const scene = useMemo(() => new Scene(provider.doc), [provider]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const [ctl, setCtl] = useState<CanvasController | null>(null);
@@ -68,7 +76,6 @@ function BoardView({ info }: { info: BoardInfo }) {
     };
   }, [provider, scene, user.id, user.name]);
 
-  useEffect(() => () => { scene.destroy(); provider.destroy(); }, [provider, scene]);
   useEffect(() => provider.subscribe(rerender), [provider]);
   useEffect(() => {
     if (ctl) {

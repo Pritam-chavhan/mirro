@@ -23,5 +23,7 @@ export const config = {
   flushMs: 250,
   compactAfterUpdates: 300,
   autoVersionEveryMs: 10 * 60_000,
-  roomIdleMs: 60_000,
+  // keep a board in memory for a while after the last person leaves, so reopening it
+  // (or a test opening it right after the API filled it) doesn't reload from Postgres
+  roomIdleMs: 10 * 60_000,
 };

@@ -203,6 +203,7 @@ export class BoardProvider {
   };
 
   destroy() {
+    if (this.destroyed) return;
     this.destroyed = true;
     this.goodbye();
     window.clearTimeout(this.retryTimer);
