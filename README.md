@@ -13,7 +13,7 @@ Built for India AI Open, Round 2 (Full Stack, Scale).
 | | |
 | --- | --- |
 | Workspaces and roles | email or one-click guest sign-in, workspaces, boards, owner / editor / commenter / viewer enforced on the server (REST *and* websocket), share links per role, live role changes |
-| Canvas | infinite pan and zoom, sticky notes, rectangles, ellipses, text, connectors, frames; select, marquee, move, resize, multi-select; per-user undo/redo; copy, paste, duplicate, nudge; moving a frame carries its contents |
+| Canvas | infinite pan and zoom, sticky notes, rectangles, ellipses, text, connectors, frames; select, marquee, move, resize, multi-select; per-user undo/redo; copy, paste, duplicate, nudge; moving a frame carries its contents; snapping to other objects' edges and centres with alignment guides (Alt to place freely); `?` opens a shortcut sheet |
 | Realtime | Yjs CRDT over our own websocket provider, live cursors with names, everyone's selection shown in their colour |
 | Offline | edits are kept in IndexedDB and merged on reconnect; a "go offline" switch on the status pill to demo it |
 | Persistence and history | Postgres snapshot + incremental update log with compaction; autosaved and named versions; restore as a forward edit |

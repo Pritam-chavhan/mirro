@@ -53,6 +53,7 @@ export class CanvasController {
   private spaceDown = false;
   private hoverId: string | null = null;
   private marquee: Rect | null = null;
+  private guides: Overlay['guides'] = [];
   private connectorDraft: Overlay['connectorDraft'] = null;
   private lastCursorSent = 0;
   private clipboard: BoardObject[] = [];
@@ -126,6 +127,7 @@ export class CanvasController {
       selected: this.selected,
       editingId: this.editingId,
       marquee: this.marquee,
+      guides: this.guides,
       connectorDraft: this.connectorDraft,
       remoteSelections: this.remoteSelections(),
       hoverId: this.hoverId,
@@ -440,6 +442,44 @@ export class CanvasController {
     this.beginMove(p);
   };
 
+  /**
+   * Snap the moving selection's left/centre/right (and top/middle/bottom) to the
+   * same lines of nearby objects, within 6 screen pixels, and remember which line
+   * matched so the renderer can draw a guide. Only objects on screen are checked,
+   * so this stays cheap on a 2,000-object board.
+   */
+  private snap(origin: Map<string, Point>, dx: number, dy: number): [number, number] {
+    const moving = [...origin.keys()].map((id) => this.scene.get(id)!).filter(Boolean);
+    const startBounds = boundsOf(moving.map((o) => ({ ...o, ...origin.get(o.id)! })));
+    if (!startBounds) return [dx, dy];
+    const b = { ...startBounds, x: startBounds.x + dx, y: startBounds.y + dy };
+    const view = this.cam.viewport(this.width, this.height);
+    const tolerance = 6 / this.cam.zoom;
+    let bestX: { diff: number; line: number } | null = null;
+    let bestY: { diff: number; line: number } | null = null;
+    const xs = [b.x, b.x + b.w / 2, b.x + b.w];
+    const ys = [b.y, b.y + b.h / 2, b.y + b.h];
+    for (const o of this.scene.list()) {
+      if (origin.has(o.id) || o.type === 'connector' || o.type === 'frame' || !intersects(o, view)) continue;
+      for (const line of [o.x, o.x + o.w / 2, o.x + o.w]) {
+        for (const x of xs) {
+          const diff = line - x;
+          if (Math.abs(diff) < tolerance && (!bestX || Math.abs(diff) < Math.abs(bestX.diff))) bestX = { diff, line };
+        }
+      }
+      for (const line of [o.y, o.y + o.h / 2, o.y + o.h]) {
+        for (const y of ys) {
+          const diff = line - y;
+          if (Math.abs(diff) < tolerance && (!bestY || Math.abs(diff) < Math.abs(bestY.diff))) bestY = { diff, line };
+        }
+      }
+    }
+    this.guides = [];
+    if (bestX) this.guides.push({ axis: 'x', at: bestX.line });
+    if (bestY) this.guides.push({ axis: 'y', at: bestY.line });
+    return [dx + (bestX?.diff ?? 0), dy + (bestY?.diff ?? 0)];
+  }
+
   private beginMove(p: Point) {
     // Moving a frame carries everything inside it along, like a real board.
     const moving = new Set<string>();
@@ -491,10 +531,13 @@ export class CanvasController {
         this.cam.y = d.cam.y - (e.clientY - d.start.y) / this.cam.zoom;
         break;
       case 'move': {
-        const dx = p.x - d.start.x;
-        const dy = p.y - d.start.y;
+        let dx = p.x - d.start.x;
+        let dy = p.y - d.start.y;
         if (!d.moved && Math.hypot(dx, dy) * this.cam.zoom < 3) return;
         d.moved = true;
+        // hold Alt to place freely
+        if (!e.altKey) [dx, dy] = this.snap(d.origin, dx, dy);
+        else this.guides = [];
         this.provider.edit(() => {
           for (const [id, o] of d.origin) patchObject(this.provider.doc, id, { x: round(o.x + dx), y: round(o.y + dy) });
         });
@@ -539,6 +582,7 @@ export class CanvasController {
     const d = this.drag;
     this.drag = null;
     this.marquee = null;
+    this.guides = [];
     this.provider.undo.stopCapturing();
     if (!d) return;
 

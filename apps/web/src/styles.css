@@ -299,3 +299,19 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 .follow-label button { background: #ffffff2e; color: #fff; padding: 4px 9px; border-radius: 7px; font-weight: 600; font-size: 12px; }
 .follow-label button:hover { background: #ffffff4d; }
 .mono { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12px; }
+
+/* --- shortcuts --------------------------------------------------------------- */
+.help-button {
+  position: absolute; right: 14px; bottom: 58px; width: 34px; height: 34px; border-radius: 10px; background: #fff;
+  border: 1px solid var(--line); box-shadow: var(--shadow); font-weight: 700; color: var(--ink-2);
+}
+.help-button:hover { color: var(--ink); }
+.modal.shortcuts { width: min(760px, 94vw); }
+.shortcut-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px 28px; }
+.shortcut-grid dl { margin: 0; display: grid; gap: 6px; }
+.shortcut-grid dl > div { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+.shortcut-grid dd { margin: 0; color: var(--ink-2); text-align: right; }
+kbd {
+  font-family: inherit; font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: 5px;
+  background: var(--paper-2); border: 1px solid var(--line); border-bottom-width: 2px; white-space: nowrap;
+}

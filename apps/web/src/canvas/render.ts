@@ -15,6 +15,7 @@ export interface Overlay {
   remoteSelections: { color: string; ids: string[] }[];
   hoverId: string | null;
   votes: { counts: Map<string, number>; mine: boolean } | null;
+  guides: { axis: 'x' | 'y'; at: number }[];
 }
 
 export function draw(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, width: number, height: number, ui: Overlay) {
@@ -107,6 +108,18 @@ export function draw(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, w
       line(ctx, { x: from.x + from.w / 2, y: from.y + from.h / 2 }, ui.connectorDraft.to);
       ctx.setLineDash([]);
     }
+  }
+
+  // alignment guides while dragging
+  if (ui.guides.length) {
+    ctx.strokeStyle = '#e8590c';
+    ctx.lineWidth = 1 / cam.zoom;
+    ctx.setLineDash([4 / cam.zoom, 3 / cam.zoom]);
+    for (const g of ui.guides) {
+      if (g.axis === 'x') line(ctx, { x: g.at, y: view.y }, { x: g.at, y: view.y + view.h });
+      else line(ctx, { x: view.x, y: g.at }, { x: view.x + view.w, y: g.at });
+    }
+    ctx.setLineDash([]);
   }
 
   if (ui.marquee) {

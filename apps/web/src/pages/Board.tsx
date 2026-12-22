@@ -21,6 +21,7 @@ import { Logo } from '../ui/Logo';
 import { useComments } from '../ui/useComments';
 import { SessionBar } from '../ui/SessionBar';
 import { FollowBanner } from '../ui/FollowBanner';
+import { Shortcuts } from '../ui/Shortcuts';
 
 interface BoardInfo { id: string; title: string; role: Role }
 
@@ -152,6 +153,7 @@ function BoardView({ info, provider, scene }: { info: BoardInfo; provider: Board
               <Toolbar ctl={ctl} readOnly={!canEdit(role)} />
               <SessionBar provider={provider} ctl={ctl} userId={user.id} canRun={canEdit(role)} />
               <FollowBanner ctl={ctl} />
+              <Shortcuts />
               <SelectionBar ctl={ctl} scene={scene} role={role} onComment={openComments} onAi={clusterSelection} />
               <CommentPins ctl={ctl} comments={comments.list} onOpen={openComments} />
               {editingId && canEdit(role) && <TextEditor ctl={ctl} provider={provider} scene={scene} id={editingId} onDone={() => setEditingId(null)} />}
