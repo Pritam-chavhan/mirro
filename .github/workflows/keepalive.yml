@@ -11,4 +11,4 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - run: curl -sf --retry 5 --retry-delay 10 --max-time 90 https://mirro-server.onrender.com/health
+      - run: curl -sf --retry 5 --retry-delay 10 --max-time 90 https://mirro-server-6qcr.onrender.com/health

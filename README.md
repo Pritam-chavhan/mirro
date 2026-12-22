@@ -4,7 +4,7 @@ A realtime collaborative whiteboard with an AI facilitator. Many people edit one
 offline edits merge when you come back, and a facilitator groups sticky notes into themes, turns a sentence
 into an editable diagram, and summarises the board into action items.
 
-**Live:** https://mirro-board.vercel.app · **API:** https://mirro-server.onrender.com/health
+**Live:** https://mirro-board.vercel.app · **API:** https://mirro-server-6qcr.onrender.com/health
 
 Built for India AI Open, Round 2 (Full Stack, Scale).
 
@@ -44,7 +44,7 @@ Without `GEMINI_API_KEY` the facilitator still works using local fallbacks (keyw
 ```bash
 EVAL_HOOKS=1 npm run start:all -w apps/server &   # tests run against a live server
 npm test
-MIRRO_URL=https://mirro-server.onrender.com npm test   # or against the deployment
+MIRRO_URL=https://mirro-server-6qcr.onrender.com npm test   # or against the deployment
 ```
 
 What they cover (`apps/server/test`):
@@ -90,6 +90,10 @@ see the change in the same tick.
 * **PATCH reset sizes.** My first PATCH schema was `createBody.partial()`. Zod still applies `.default()`
   inside `.partial()`, so `PATCH {x: 50}` also set `w: 160, h: 100, text: ''`. The test suite now has a
   case for it and the PATCH schema has no defaults at all.
+* **The worker beat the server to the database.** On the first deploy, the AI worker process started a few
+  seconds before the server had created the tables, crashed on `relation "ai_jobs" does not exist`, and only
+  came back because `launch.ts` restarts crashed processes. The worker now runs the same migration itself; the
+  migration takes a Postgres advisory lock, so two processes migrating at once is safe.
 * **Share dialog froze in headless Chrome.** `await navigator.clipboard.writeText()` never resolves when the
   permission prompt can't show. The link list now refreshes first and the clipboard is fire-and-forget.
 * **The AI echo.** Clients applied AI updates and then sent them straight back to the server. Harmless (Yjs

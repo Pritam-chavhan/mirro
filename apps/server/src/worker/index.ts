@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import { listen, notify, one, query } from '../db/index.js';
+import { listen, migrate, notify, one, query } from '../db/index.js';
 import { clusterNotes } from '../ai/cluster.js';
 import { textToDiagram } from '../ai/diagram.js';
 import { summarizeBoard } from '../ai/summary.js';
@@ -99,6 +99,9 @@ async function requeueStale() {
 }
 
 export async function startWorker() {
+  // The worker can boot before the server on a fresh database. Running the
+  // (idempotent, advisory-locked) migration here too removes that race.
+  await migrate();
   wake = () => void pump().catch((err) => console.error('pump failed', err));
   await listen(['ai_new'], () => wake());
   setInterval(() => void requeueStale().then(wake), 30_000);
