@@ -6,6 +6,9 @@ import { Icon } from './Icon';
  * (or a reviewer) can show offline merge without pulling a network cable.
  */
 export function StatusPill({ provider }: { provider: BoardProvider }) {
+  if (provider.status === 'no-access') {
+    return <span className="status status-offline">You no longer have access to this board</span>;
+  }
   const label = provider.forcedOffline
     ? 'Offline (by you)'
     : provider.status === 'online' ? 'Live' : provider.status === 'connecting' ? 'Connecting…' : 'Offline, saving locally';

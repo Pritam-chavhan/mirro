@@ -203,6 +203,12 @@ export async function startAiApplier() {
     if (channel === 'ai_ready') return void applyReadyJob(jobId);
     void relayProgress(jobId);
   });
+  // A server that died halfway through applying a job leaves it in 'applying' forever,
+  // and that also counts against the user's 3-job limit. Re-applying is safe: the plan
+  // carries fixed object ids, so applying it twice writes the same objects again.
+  await query(
+    `update ai_jobs set status = 'ready' where status = 'applying' and updated_at < now() - interval '2 minutes'`,
+  );
   // catch results that finished while no server was listening (e.g. during a deploy)
   const missed = await query<{ id: string }>(`select id from ai_jobs where status = 'ready'`);
   for (const j of missed) void applyReadyJob(j.id);

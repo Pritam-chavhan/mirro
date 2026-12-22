@@ -244,6 +244,8 @@ function send(ws: WebSocket, data: Uint8Array) {
 
 const rooms = new Map<string, Room>();
 const loading = new Map<string, Promise<Room>>();
+/** rooms that are flushing their last updates before unloading */
+const closing = new Map<string, Promise<void>>();
 
 /**
  * Single-flight: 50 eval requests hitting a cold board at once all wait on the
@@ -255,6 +257,10 @@ export function getRoom(boardId: string): Promise<Room> {
   let p = loading.get(boardId);
   if (!p) {
     p = (async () => {
+      // If this board is mid-unload, wait for its final flush. Otherwise we could read
+      // Postgres just before the old room writes its last ~250 ms of updates, and the
+      // new room would be missing them until the next reload.
+      await closing.get(boardId);
       const { doc, pendingUpdates } = await loadDoc(boardId);
       const room = new Room(boardId, doc, pendingUpdates);
       rooms.set(boardId, room);
@@ -277,8 +283,12 @@ export function scheduleIdle(room: Room) {
   room.idleTimer = setTimeout(async () => {
     if (room.conns.size) return;
     rooms.delete(room.boardId);
-    await bus.unsubscribe(room.boardId);
-    await room.close();
+    const done = (async () => {
+      await bus.unsubscribe(room.boardId);
+      await room.close();
+    })().finally(() => closing.delete(room.boardId));
+    closing.set(room.boardId, done);
+    await done;
   }, config.roomIdleMs);
 }
 

@@ -5,9 +5,9 @@ import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import { MSG, objectsOf, type BoardEvent } from '@mirro/shared';
-import { syncUrl } from '../lib/api';
+import { api, ApiError, syncUrl } from '../lib/api';
 
-export type Status = 'connecting' | 'online' | 'offline';
+export type Status = 'connecting' | 'online' | 'offline' | 'no-access';
 
 /** Origin for edits made by this person's own hands. */
 export const LOCAL = Symbol('local');
@@ -98,10 +98,25 @@ export class BoardProvider {
   /** Exponential backoff with jitter, capped at 10s, so a server restart isn't hit by everyone at once. */
   private scheduleReconnect() {
     if (this.destroyed) return;
+    // The browser never tells us *why* a websocket failed. After a few failures in a
+    // row, ask the API: if access was removed, stop retrying instead of looping forever.
+    if (this.retries === 3) void this.checkAccess();
     const delay = Math.min(10_000, 400 * 2 ** this.retries) * (0.7 + Math.random() * 0.6);
     this.retries++;
     window.clearTimeout(this.retryTimer);
     this.retryTimer = window.setTimeout(() => this.connect(), delay);
+  }
+
+  private async checkAccess() {
+    try {
+      await api('GET', `/boards/${this.boardId}`);
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+        window.clearTimeout(this.retryTimer);
+        this.destroyed = true;
+        this.setStatus('no-access');
+      }
+    }
   }
 
   private reconnectNow = () => {

@@ -4,8 +4,14 @@ import { checkPassword, hashPassword, requireUser, signToken } from '../auth.js'
 import { one, tx } from '../db/index.js';
 import { newId } from '../lib/ids.js';
 import { HttpError, parse, unauthorized } from '../lib/http.js';
+import { rateLimit } from '../lib/rateLimit.js';
 
 export const authRoutes = Router();
+
+// Login is limited per IP *and* email, so guessing one account's password is slow
+// without one shared office IP locking everyone out.
+const loginLimit = rateLimit({ windowMs: 60_000, max: 10, key: (req) => `${req.ip}|${String(req.body?.email ?? '').toLowerCase()}` });
+const signupLimit = rateLimit({ windowMs: 60_000, max: 20 });
 
 const credentials = z.object({
   email: z.string().trim().toLowerCase().email(),
@@ -13,7 +19,7 @@ const credentials = z.object({
   name: z.string().trim().min(1).max(40).optional(),
 });
 
-authRoutes.post('/register', async (req, res) => {
+authRoutes.post('/register', signupLimit, async (req, res) => {
   const body = parse(credentials, req.body);
   const taken = await one('select 1 from users where email = $1', [body.email]);
   if (taken) throw new HttpError(409, 'That email already has an account');
@@ -25,7 +31,7 @@ authRoutes.post('/register', async (req, res) => {
   res.status(201).json({ token: signToken(user.id), user });
 });
 
-authRoutes.post('/login', async (req, res) => {
+authRoutes.post('/login', loginLimit, async (req, res) => {
   const body = parse(credentials.omit({ name: true }), req.body);
   const row = await one('select id, name, email, password_hash from users where email = $1', [body.email]);
   // same message either way, so this can't be used to check which emails exist
@@ -36,7 +42,7 @@ authRoutes.post('/login', async (req, res) => {
 });
 
 /** One click "try it" account. Reviewers shouldn't need to invent a password to see the app. */
-authRoutes.post('/guest', async (req, res) => {
+authRoutes.post('/guest', signupLimit, async (req, res) => {
   const name = parse(z.object({ name: z.string().trim().min(1).max(40) }), req.body).name;
   const user = await createUserWithWorkspace({ email: null, name, passwordHash: null, guest: true });
   res.status(201).json({ token: signToken(user.id), user });

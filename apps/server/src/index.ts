@@ -19,6 +19,8 @@ await migrate();
 
 const app = express();
 app.disable('x-powered-by');
+// Render puts one proxy in front of us; trust it so req.ip is the real client address.
+app.set('trust proxy', 1);
 app.use(cors({ origin: config.webOrigin.split(','), credentials: false }));
 app.use(express.json({ limit: '1mb' }));
 
