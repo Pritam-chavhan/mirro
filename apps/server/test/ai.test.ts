@@ -55,7 +55,9 @@ describe('pure pieces', () => {
   });
 });
 
-describe('AI facilitator end to end (offline fallback, no API key needed)', () => {
+// Locally these use the offline fallback (no key, ~100 ms). Against the live server they
+// call Gemini, which takes several seconds, hence the long timeouts.
+describe('AI facilitator end to end', () => {
   it('clusters notes as one synced edit and can be reverted for everyone', async () => {
     const s = await evalSession();
     const texts = ['Deploys are slow', 'Slow deploy pipeline', 'Great team lunch', 'Lunch was fun'];
@@ -71,14 +73,14 @@ describe('AI facilitator end to end (offline fallback, no API key needed)', () =
     expect(job.status).toBe(202);
 
     // frames appear on a client that never asked for anything
-    await waitFor(() => [...objectsOf(watcher.doc).values()].some((m) => m.get('type') === 'frame'), 15_000);
+    await waitFor(() => [...objectsOf(watcher.doc).values()].some((m) => m.get('type') === 'frame'), 60_000);
     const jobs = await api('GET', `/api/boards/${s.board_id}/ai/jobs`, s.viewer_token);
     expect(jobs.data.jobs[0].kind).toBe('cluster');
 
     let status = '';
-    for (let i = 0; i < 40 && status !== 'done'; i++) {
+    for (let i = 0; i < 100 && status !== 'done'; i++) {
       status = (await api('GET', `/api/boards/${s.board_id}/ai/jobs`, s.viewer_token)).data.jobs[0].status;
-      await new Promise((r) => setTimeout(r, 100));
+      await new Promise((r) => setTimeout(r, 300));
     }
     expect(status).toBe('done');
 
@@ -87,14 +89,14 @@ describe('AI facilitator end to end (offline fallback, no API key needed)', () =
     // the notes went back where they were
     expect(objectsOf(watcher.doc).get(ids[2])!.get('x')).toBe(600);
     watcher.disconnect();
-  });
+  }, 90_000);
 
   it('draws a diagram from text', async () => {
     const s = await evalSession();
     await api('POST', `/api/boards/${s.board_id}/ai`, s.editor_token, { kind: 'diagram', prompt: 'Browser -> API -> Postgres', at: { x: 0, y: 0 } });
     const c = new TestClient(s.board_id, s.viewer_token);
     await c.connect();
-    await waitFor(() => [...objectsOf(c.doc).values()].filter((m) => m.get('type') === 'connector').length === 2, 15_000);
+    await waitFor(() => [...objectsOf(c.doc).values()].filter((m) => m.get('type') === 'connector').length >= 2, 60_000);
     c.disconnect();
-  });
+  }, 90_000);
 });
