@@ -46,6 +46,21 @@ if (config.embeddedWorker) {
   void startWorker();
 }
 
+// Render's free tier stops an instance after 15 minutes without inbound traffic,
+// and the next request then waits ~50 s for a cold start. That would fail an
+// automated test run. Requests to our own public URL go out through Render's
+// proxy and come back in, which counts as traffic, so the instance never idles.
+// (The GitHub Actions keep-alive is a backup; scheduled workflows on a new repo
+// turned out to be skipped for hours at a time.)
+const publicUrl = process.env.RENDER_EXTERNAL_URL;
+if (publicUrl) {
+  setInterval(() => {
+    fetch(`${publicUrl}/health`, { signal: AbortSignal.timeout(20_000) }).catch((err) =>
+      console.warn('self keep-alive ping failed', err.message),
+    );
+  }, 10 * 60_000).unref();
+}
+
 server.listen(config.port, () => {
   console.log(`mirro server on :${config.port}${config.evalHooks ? ' (eval hooks on)' : ''}`);
 });

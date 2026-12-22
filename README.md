@@ -84,7 +84,7 @@ see the change in the same tick.
 | web | Vercel (`apps/web`) |
 | sync/API server + AI worker | Render free web service, two processes via `src/launch.ts` (`render.yaml`) |
 | Postgres | Supabase, through the **session** pooler: `LISTEN/NOTIFY` doesn't work through a transaction pooler |
-| keep-awake | GitHub Actions pings `/health` every 10 minutes so the free instance never cold-starts during a test |
+| keep-awake | the server pings its own public URL every 10 minutes (Render counts that as traffic), with a GitHub Actions ping as backup, so the free instance never cold-starts during a test |
 | AI | Gemini 2.5 Flash, free tier |
 
 ## Things that broke, and what I changed
@@ -106,6 +106,10 @@ see the change in the same tick.
   and a vote was silently lost. A two-client test caught it. Votes are now one flat key per (note, voter),
   so concurrent votes never touch the same key. The same trap applies to any CRDT "create the container if
   missing" pattern, which is why board objects use random ids.
+* **The server fell asleep.** One live test run failed with an HTML error page instead of JSON: Render had
+  put the free instance to sleep and the tests hit it while it was waking up. The GitHub Actions keep-alive
+  should have prevented that, but scheduled workflows on a brand-new repo were skipped for hours. The server
+  now pings its own public URL every 10 minutes, which Render counts as traffic.
 * **Share dialog froze in headless Chrome.** `await navigator.clipboard.writeText()` never resolves when the
   permission prompt can't show. The link list now refreshes first and the clipboard is fire-and-forget.
 * **The AI echo.** Clients applied AI updates and then sent them straight back to the server. Harmless (Yjs
