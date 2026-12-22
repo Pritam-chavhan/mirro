@@ -112,6 +112,20 @@ export function keyBetween(a: string | null, b: string | null): string {
   }
 }
 
+/**
+ * Next z-key above everything in the doc. Reads only the `z` field of each
+ * object, no allocation and no sort: this runs on every create, and on a
+ * 2,000-object board building and sorting full objects was the slow part.
+ */
+export function topKeyOf(doc: Y.Doc) {
+  let max: string | null = null;
+  for (const m of objectsOf(doc).values()) {
+    const z = m.get('z');
+    if (typeof z === 'string' && (max === null || z > max)) max = z;
+  }
+  return keyBetween(max, null);
+}
+
 export function topKey(objects: Pick<BoardObject, 'z'>[]) {
   let max: string | null = null;
   for (const o of objects) if (max === null || o.z > max) max = o.z;

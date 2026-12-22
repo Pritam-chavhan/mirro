@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import {
-  OBJECT_TYPES, DEFAULT_COLORS, canEdit, canView, listObjects, objectsOf, patchObject, putObject, readObject, topKey,
+  OBJECT_TYPES, DEFAULT_COLORS, canEdit, canView, listObjects, objectsOf, patchObject, putObject, readObject, topKeyOf,
   type BoardObject,
 } from '@mirro/shared';
 import { requireUser } from '../auth.js';
@@ -65,7 +65,7 @@ objectRoutes.post('/boards/:boardId/objects', async (req, res) => {
       ...body,
       id,
       color: body.color ?? DEFAULT_COLORS[body.type],
-      z: topKey(listObjects(doc)),
+      z: topKeyOf(doc),
       createdBy: req.user!.id,
     };
     putObject(doc, obj);

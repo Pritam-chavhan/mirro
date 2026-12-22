@@ -9,6 +9,15 @@ services:
     buildCommand: npm ci --include=dev
     startCommand: npm run start:all -w apps/server
     healthCheckPath: /health
+    # Only redeploy when server code changes. A deploy drops every open websocket
+    # for a few seconds (clients reconnect), so docs/test/web commits shouldn't cause one.
+    buildFilter:
+      paths:
+        - apps/server/src/**
+        - packages/shared/**
+        - package.json
+        - package-lock.json
+        - apps/server/package.json
     envVars:
       - key: NODE_ENV
         value: production

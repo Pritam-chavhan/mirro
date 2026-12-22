@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import * as Y from 'yjs';
 import {
-  canEdit, canView, keyBetween, listObjects, objectsOf, patchObject, putObject, readObject, topKey,
+  canEdit, canView, keyBetween, listObjects, objectsOf, patchObject, putObject, readObject, topKeyOf,
   type BoardEvent, type BoardObject,
 } from '@mirro/shared';
 import { requireUser } from '../auth.js';
@@ -140,7 +140,7 @@ export function applyPlan(doc: Y.Doc, jobId: string, plan: Plan): Inverse {
   const inverse: Inverse = { deleteIds: [], restore: [] };
 
   // lift new objects above everything currently on the board, keeping their order
-  let z: string | null = topKey(listObjects(doc));
+  let z: string | null = topKeyOf(doc);
   const created = [...plan.create].sort((a, b) => (a.z < b.z ? -1 : 1));
   for (const obj of created) {
     z = keyBetween(z, null);
