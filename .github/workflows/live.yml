@@ -1,0 +1,24 @@
+# Runs the same integration suite against the deployed server after each push,
+# once Render has had time to roll out the new build. Catches "works locally,
+# broken live" (CORS, env vars, pooler settings) before a reviewer does.
+name: live
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test-live:
+    runs-on: ubuntu-latest
+    env:
+      MIRRO_URL: https://mirro-server-6qcr.onrender.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Wait for the new build to be live
+        run: |
+          sleep 240
+          for i in $(seq 1 20); do curl -sf $MIRRO_URL/health && break; sleep 15; done
+      - run: npm test
