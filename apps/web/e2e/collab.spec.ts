@@ -1,0 +1,140 @@
+import { expect, test, type Browser, type Page } from '@playwright/test';
+
+// Helpers ---------------------------------------------------------------------
+
+async function join(browser: Browser, name: string, size = { width: 1280, height: 800 }) {
+  const context = await browser.newContext({ viewport: size });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const page = await context.newPage();
+  await page.goto('/login');
+  await page.getByPlaceholder('Asha').fill(name);
+  await page.getByRole('button', { name: 'Start a board' }).click();
+  await page.waitForURL('/');
+  return page;
+}
+
+const boardId = (page: Page) => page.url().split('/b/')[1];
+
+/** Owner creates a share link and the guest opens it. */
+async function share(owner: Page, guest: Page, role: 'editor' | 'commenter' | 'viewer' = 'editor') {
+  const token = await owner.evaluate(async ([id, r]) => {
+    const res = await fetch(`/api/boards/${id}/share-links`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${localStorage.getItem('mirro.token')}` },
+      body: JSON.stringify({ role: r }),
+    });
+    return (await res.json()).token as string;
+  }, [boardId(owner), role] as const);
+  await guest.goto(`/join/${token}`);
+  await guest.waitForURL(/\/b\//);
+  await expect(guest.locator('.status')).toHaveText(/Live/);
+}
+
+/** Board objects as the server sees them. */
+async function objects(page: Page) {
+  return page.evaluate(async (id) => {
+    const res = await fetch(`/api/boards/${id}/objects`, { headers: { authorization: `Bearer ${localStorage.getItem('mirro.token')}` } });
+    return (await res.json()).objects as { id: string; type: string; text: string; x: number; y: number }[];
+  }, boardId(page));
+}
+
+async function newBoard(page: Page, template = 'Blank') {
+  await page.getByRole('button', { name: new RegExp(`^${template}`) }).click();
+  await page.waitForURL(/\/b\//);
+  await expect(page.locator('.status')).toHaveText(/Live/);
+}
+
+// Tests -----------------------------------------------------------------------
+
+test('two people see each other\'s notes and cursors live', async ({ browser }) => {
+  const a = await join(browser, 'Asha');
+  const b = await join(browser, 'Ravi');
+  await newBoard(a);
+  await share(a, b);
+
+  await a.mouse.dblclick(500, 350);
+  await a.keyboard.type('Ship the beta');
+  await a.keyboard.press('Escape');
+
+  await expect.poll(async () => (await objects(b)).map((o) => o.text)).toContain('Ship the beta');
+  // Ravi's avatar shows up for Asha
+  await expect(a.locator('.presence .avatar')).toHaveCount(2);
+});
+
+test('AI clustering lands for everyone and the requester can undo it', async ({ browser }) => {
+  const a = await join(browser, 'Asha');
+  const b = await join(browser, 'Ravi');
+  await newBoard(a);
+  await share(a, b);
+
+  for (const [i, text] of ['Deploys are slow', 'Slow deploy pipeline', 'Team lunch was great', 'Lunch was fun'].entries()) {
+    await a.mouse.dblclick(300 + i * 220, 350);
+    await a.keyboard.type(text);
+    await a.keyboard.press('Escape');
+  }
+  await a.mouse.click(1000, 700);
+  await a.keyboard.press('Control+a');
+  await a.locator('.ai-chip').click();
+
+  const frames = async (p: Page) => (await objects(p)).filter((o) => o.type === 'frame').length;
+  await expect.poll(() => frames(b), { timeout: 45_000 }).toBeGreaterThan(0);
+
+  // the AI panel is open now and covers the right side, so click the canvas on the left
+  await a.mouse.click(150, 700);
+  await a.keyboard.press('Control+z');
+  await expect.poll(() => frames(b)).toBe(0);
+});
+
+test('dot votes stay hidden until revealed', async ({ browser }) => {
+  const a = await join(browser, 'Asha');
+  const b = await join(browser, 'Ravi');
+  await newBoard(a, 'Retro');
+  await share(a, b);
+
+  await a.getByRole('button', { name: 'Start dot voting' }).click();
+  await expect(b.locator('.session-bar')).toContainText('3 of 3 dots left');
+  await a.mouse.click(320, 330);
+  await b.mouse.click(320, 330);
+  await expect(b.locator('.session-bar')).toContainText('2 of 3 dots left');
+
+  await a.getByRole('button', { name: 'Reveal results' }).click();
+  await expect(b.locator('.session-bar')).toContainText('Results shown');
+});
+
+test('presenting pulls the other person\'s view along', async ({ browser }) => {
+  const a = await join(browser, 'Asha');
+  const b = await join(browser, 'Ravi', { width: 1000, height: 700 });
+  await newBoard(a, 'User journey');
+  await share(a, b);
+
+  await a.getByRole('button', { name: 'Present' }).click();
+  await expect(b.locator('.follow-label')).toContainText('Asha is presenting');
+  await b.getByRole('button', { name: 'Look around on my own' }).click();
+  await expect(b.locator('.follow-label')).toHaveCount(0);
+});
+
+test('pasting Mermaid makes editable shapes, one undo removes them', async ({ browser }) => {
+  const a = await join(browser, 'Asha');
+  await newBoard(a);
+  await a.evaluate(() => navigator.clipboard.writeText('flowchart LR\n  web[Web] --> api[API] --> db[(Postgres)]'));
+  await a.mouse.click(640, 400);
+  await a.keyboard.press('Control+v');
+  await expect.poll(async () => (await objects(a)).length).toBe(6); // frame + 3 shapes + 2 connectors
+  await a.mouse.click(1100, 700);
+  await a.keyboard.press('Control+z');
+  await expect.poll(async () => (await objects(a)).length).toBe(0);
+});
+
+test('a viewer sees the board but gets no editing tools', async ({ browser }) => {
+  const a = await join(browser, 'Asha');
+  const v = await join(browser, 'Guest');
+  await newBoard(a, 'Retro');
+  await share(a, v, 'viewer');
+
+  await expect(v.locator('.role')).toHaveText('viewer');
+  await expect(v.locator('.toolbar button')).toHaveCount(2); // select and pan only
+  await v.mouse.dblclick(800, 600); // would create a sticky for an editor
+  const before = (await objects(a)).length;
+  await v.waitForTimeout(500);
+  expect((await objects(a)).length).toBe(before);
+});

@@ -61,7 +61,16 @@ What they cover (`apps/server/test`):
 * AI: clustering end to end (applied, visible to a client that didn't ask, reverted for everyone), text to
   diagram, the layout and repair logic
 
-CI runs typecheck, the full suite against a Postgres service, and the web build on every push.
+Browser tests (`apps/web/e2e`, Playwright) drive the real app with two or three people at once: live notes
+and presence, AI clustering appearing for everyone and Ctrl+Z removing it, hidden dot votes until reveal,
+presenting, Mermaid paste and undo, and a viewer getting no editing tools.
+
+```bash
+npm run e2e -w apps/web     # needs the server and web dev servers running
+```
+
+CI runs typecheck, the server suite against a Postgres service, the web build and the browser tests on every
+push; a second workflow runs the server suite against the live deployment.
 
 ## Test hooks
 
