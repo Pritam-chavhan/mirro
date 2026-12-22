@@ -26,7 +26,8 @@ app.use(express.json({ limit: '1mb' }));
 
 app.get('/health', async (_req, res) => {
   await pool.query('select 1');
-  res.json({ ok: true, instance: instanceId, redis: bus.enabled });
+  // `now` lets clients correct for their own clock being off, so shared timers agree
+  res.json({ ok: true, instance: instanceId, redis: bus.enabled, now: Date.now() });
 });
 
 app.use('/api/auth', authRoutes);

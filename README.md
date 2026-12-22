@@ -20,6 +20,7 @@ Built for India AI Open, Round 2 (Full Stack, Scale).
 | Comments | threads on objects or the board, @mentions with an autocomplete, replies, resolve, notifications with a bell and live toasts |
 | AI facilitator | cluster selected notes into labelled frames, text to diagram, board summary with action items; async with progress, lands as a CRDT edit, Ctrl+Z for the requester and "revert for everyone" |
 | Good to have | export to PNG, SVG and PDF; retro, user journey and system design templates; smooth at 2,000 objects |
+| Facilitation | shared countdown timer (stores an end time, not ticks, so late joiners and reconnects are exact) and dot voting with hidden votes until reveal; the AI summary ranks action items by votes |
 | Bonus | voice to sticky notes, "critique my design" (AI leaves review comments on your shapes), Redis pub/sub for running 2+ server instances |
 
 ## Running it locally
@@ -99,6 +100,11 @@ see the change in the same tick.
   opening the websocket, the Postgres pool closed idle connections after 10 s so the first request paid
   for new TLS connections to the Supabase pooler, and every create sorted the whole board to find the
   top z-key. After fixing all three: 1.4 s for a cold board, 0.6 s warm.
+* **A vote disappeared.** Votes were first stored as a nested map per note. When two people cast the very
+  first vote on the same note at the same moment, both created that note's map, one replaced the other,
+  and a vote was silently lost. A two-client test caught it. Votes are now one flat key per (note, voter),
+  so concurrent votes never touch the same key. The same trap applies to any CRDT "create the container if
+  missing" pattern, which is why board objects use random ids.
 * **Share dialog froze in headless Chrome.** `await navigator.clipboard.writeText()` never resolves when the
   permission prompt can't show. The link list now refreshes first and the clipboard is fire-and-forget.
 * **The AI echo.** Clients applied AI updates and then sent them straight back to the server. Harmless (Yjs

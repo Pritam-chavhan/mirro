@@ -14,6 +14,7 @@ export interface Overlay {
   connectorDraft: { from: string; to: Point } | null;
   remoteSelections: { color: string; ids: string[] }[];
   hoverId: string | null;
+  votes: { counts: Map<string, number>; mine: boolean } | null;
 }
 
 export function draw(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, width: number, height: number, ui: Overlay) {
@@ -44,6 +45,13 @@ export function draw(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, w
       drawObject(ctx, { ...o, text: '' }, detail);
     } else {
       drawObject(ctx, o, detail);
+    }
+  }
+
+  if (ui.votes) {
+    for (const [id, n] of ui.votes.counts) {
+      const o = scene.get(id);
+      if (o && intersects(o, view)) drawVotes(ctx, o, n, ui.votes.mine, cam.zoom);
     }
   }
 
@@ -192,6 +200,32 @@ export function drawConnector(ctx: CanvasRenderingContext2D, o: BoardObject, [a,
     ctx.textAlign = 'left';
   }
   void zoom;
+}
+
+function drawVotes(ctx: CanvasRenderingContext2D, o: BoardObject, n: number, mine: boolean, zoom: number) {
+  const r = Math.max(9, 11 / zoom);
+  if (mine) {
+    // my own dots, like real sticker dots in a corner
+    for (let i = 0; i < n; i++) {
+      ctx.fillStyle = ACCENT;
+      ctx.beginPath();
+      ctx.arc(o.x + o.w - r - 4 - i * (r * 1.6), o.y + o.h - r - 4, r * 0.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return;
+  }
+  // revealed totals: one badge with the count
+  const cx = o.x + o.w - r - 2, cy = o.y + r + 2;
+  ctx.fillStyle = INK;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.font = `700 ${r * 1.1}px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(n), cx, cy + 0.5);
+  ctx.textAlign = 'left';
 }
 
 // --- text -------------------------------------------------------------------

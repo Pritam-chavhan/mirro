@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import * as Y from 'yjs';
 import {
-  canEdit, canView, keyBetween, listObjects, objectsOf, patchObject, putObject, readObject, topKeyOf,
+  canEdit, canView, keyBetween, listObjects, objectsOf, patchObject, putObject, readObject, topKeyOf, voteTotals,
   type BoardEvent, type BoardObject,
 } from '@mirro/shared';
 import { requireUser } from '../auth.js';
@@ -102,9 +102,10 @@ function buildInput(doc: Y.Doc, body: z.infer<typeof request>): JobInput {
     const frames = all.filter((o) => o.type === 'frame');
     const frameOf = (o: BoardObject) =>
       frames.find((f) => f.id !== o.id && inside(o, f))?.text || null;
+    const votes = voteTotals(doc);
     const items = all
       .filter((o) => o.type !== 'connector' && o.type !== 'frame' && o.text.trim())
-      .map((o) => ({ type: o.type, text: o.text, frame: frameOf(o) }));
+      .map((o) => ({ type: o.type, text: o.text, frame: frameOf(o), votes: votes.get(o.id) ?? 0 }));
     const right = all.length ? Math.max(...all.map((o) => o.x + o.w)) : 0;
     const top = all.length ? Math.min(...all.map((o) => o.y)) : 0;
     return { kind: 'summary', items, at: { x: right + 120, y: top } };

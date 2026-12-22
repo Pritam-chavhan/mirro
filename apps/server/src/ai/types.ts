@@ -12,7 +12,7 @@ export interface NoteInput {
 export type JobInput =
   | { kind: 'cluster'; notes: NoteInput[] }
   | { kind: 'diagram'; prompt: string; at: { x: number; y: number } }
-  | { kind: 'summary'; items: { type: string; text: string; frame: string | null }[]; at: { x: number; y: number } }
+  | { kind: 'summary'; items: { type: string; text: string; frame: string | null; votes: number }[]; at: { x: number; y: number } }
   | {
       kind: 'critique';
       shapes: { id: string; type: string; text: string }[];

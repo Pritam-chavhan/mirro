@@ -60,6 +60,19 @@ Text inside an object is a plain string, so two people typing in the *same* stic
 resolves last-writer-wins for that field. Using `Y.Text` would merge characters instead; it was a
 conscious trade-off for a simpler renderer and REST API, and it's the first thing I'd change.
 
+## Facilitation state
+
+Dot votes and the timer live in the same doc as the objects:
+
+* `votes`: one key per `noteId|userId` → dots. Concurrent votes write different keys, so they never conflict.
+  (A nested map per note lost votes when two people created it at the same time; see README.)
+* `session.timer`: `{ endsAt, pausedLeft }`. An absolute end time instead of a ticking counter, so there is
+  no per-second traffic and anyone joining or reconnecting shows the right time at once. Clients correct
+  for their own clock using the server time from `/health`.
+* While voting is open each person sees only their own dots, to avoid anchoring on what's already winning.
+* Votes are not on the undo stack on purpose: Shift+click removes a dot.
+* The AI summary receives vote counts with each item and orders action items by them.
+
 ## Sync protocol
 
 `/sync/:boardId?token=…` speaks y-protocols with two extra message types:

@@ -1,5 +1,6 @@
 import {
-  DEFAULT_COLORS, keyBetween, objectsOf, patchObject, putObject, topKey, type BoardObject, type ObjectType,
+  DEFAULT_COLORS, castVote, keyBetween, objectsOf, patchObject, putObject, sessionOf, topKey, voteTotals, votesFrom, votesOf,
+  type BoardObject, type ObjectType, type VotingState,
 } from '@mirro/shared';
 import type { BoardProvider } from '../sync/provider';
 import type { Scene } from './scene';
@@ -33,6 +34,8 @@ export class CanvasController {
   selected = new Set<string>();
   editingId: string | null = null;
   readOnly = false;
+  /** set while dot voting is open: clicks on notes cast votes instead of selecting */
+  voting: { perPerson: number } | null = null;
 
   private ctx: CanvasRenderingContext2D;
   private width = 0;
@@ -51,6 +54,7 @@ export class CanvasController {
   /** React subscribes to this for selection/tool/edit state. */
   onChange: () => void = () => {};
   onEditRequest: (id: string) => void = () => {};
+  onVoteRejected: () => void = () => {};
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -60,6 +64,13 @@ export class CanvasController {
   ) {
     this.ctx = canvas.getContext('2d', { alpha: false })!;
     this.unsub.push(scene.subscribe(() => this.invalidate()));
+    const onVotes = () => this.invalidate();
+    votesOf(provider.doc).observeDeep(onVotes);
+    sessionOf(provider.doc).observe(onVotes);
+    this.unsub.push(() => {
+      votesOf(provider.doc).unobserveDeep(onVotes);
+      sessionOf(provider.doc).unobserve(onVotes);
+    });
     const onAwareness = () => this.invalidate();
     provider.awareness.on('change', onAwareness);
     this.unsub.push(() => provider.awareness.off('change', onAwareness));
@@ -107,10 +118,23 @@ export class CanvasController {
       connectorDraft: this.connectorDraft,
       remoteSelections: this.remoteSelections(),
       hoverId: this.hoverId,
+      votes: this.voteOverlay(),
     });
     this.drawCursors();
     this.saveCamera();
   };
+
+  /**
+   * While voting is open you only see your own dots, so people vote for what they
+   * think rather than piling onto what's already winning. Totals show once the
+   * facilitator reveals results.
+   */
+  private voteOverlay(): Overlay['votes'] {
+    const voting = sessionOf(this.provider.doc).get('voting') as VotingState | undefined;
+    if (!voting) return null;
+    if (!voting.active) return { counts: voteTotals(this.provider.doc), mine: false };
+    return { counts: votesFrom(this.provider.doc, this.me.id), mine: true };
+  }
 
   private remoteSelections() {
     const out: Overlay['remoteSelections'] = [];
@@ -260,6 +284,18 @@ export class CanvasController {
       this.drag = { kind: 'pan', start: { x: e.clientX, y: e.clientY }, cam: { x: this.cam.x, y: this.cam.y } };
       this.canvas.style.cursor = 'grabbing';
       return;
+    }
+    if (this.voting && this.tool === 'select' && !this.readOnly) {
+      const target = this.hit(p);
+      if (target && target.type !== 'frame' && target.type !== 'connector') {
+        let ok = false;
+        // votes are deliberately not on the undo stack: Shift+click is the way to take one back
+        this.provider.doc.transact(() => {
+          ok = castVote(this.provider.doc, target.id, this.me.id, e.shiftKey || e.altKey ? -1 : 1, this.voting!.perPerson);
+        });
+        if (!ok && !e.shiftKey && !e.altKey) this.onVoteRejected();
+        return;
+      }
     }
     if (this.readOnly) {
       const target = this.hit(p);

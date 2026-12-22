@@ -10,7 +10,7 @@ const Summary = z.object({
 });
 type Summary = z.infer<typeof Summary>;
 
-type Item = { type: string; text: string; frame: string | null };
+type Item = { type: string; text: string; frame: string | null; votes: number };
 
 export async function summarizeBoard(items: Item[], at: { x: number; y: number }, progress: Progress): Promise<Plan> {
   const withText = items.filter((i) => i.text.trim());
@@ -55,7 +55,8 @@ function render(items: Item[]) {
   const groups = new Map<string, string[]>();
   for (const i of items) {
     const key = i.frame ?? 'Ungrouped';
-    (groups.get(key) ?? groups.set(key, []).get(key)!).push(`- (${i.type}) ${i.text.replace(/\s+/g, ' ').slice(0, 300)}`);
+    const votes = i.votes ? ` (${i.votes} vote${i.votes > 1 ? 's' : ''})` : '';
+    (groups.get(key) ?? groups.set(key, []).get(key)!).push(`- (${i.type}) ${i.text.replace(/\s+/g, ' ').slice(0, 300)}${votes}`);
   }
   return [...groups].map(([frame, lines]) => `## ${frame}\n${lines.join('\n')}`).join('\n\n').slice(0, 30_000);
 }
@@ -81,6 +82,13 @@ function summaryObjects(s: Summary, at: { x: number; y: number }) {
 function naiveSummary(items: Item[]): Summary {
   const frames = [...new Set(items.map((i) => i.frame).filter(Boolean))];
   const verbs = /^(add|fix|ship|move|plan|review|write|test|freeze|talk|set|create|reduce|improve|follow)\b/i;
+  const voted = [...items].filter((i) => i.votes > 0).sort((a, b) => b.votes - a.votes);
+  if (voted.length) {
+    return {
+      summary: `The team voted. Top picks: ${voted.slice(0, 3).map((i) => `"${i.text.trim().slice(0, 60)}" (${i.votes})`).join(', ')}. AI summary is offline right now, so this is ranked by votes only.`,
+      actionItems: voted.slice(0, 6).map((i) => ({ text: i.text.trim().slice(0, 160), owner: '' })),
+    };
+  }
   return {
     summary:
       `The board has ${items.length} items` +

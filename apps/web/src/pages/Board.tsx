@@ -19,6 +19,7 @@ import { CommentPins } from '../ui/CommentPins';
 import { Toasts, toast } from '../ui/Toasts';
 import { Logo } from '../ui/Logo';
 import { useComments } from '../ui/useComments';
+import { SessionBar } from '../ui/SessionBar';
 
 interface BoardInfo { id: string; title: string; role: Role }
 
@@ -67,6 +68,7 @@ function BoardView({ info, provider, scene }: { info: BoardInfo; provider: Board
     const c = new CanvasController(canvasRef.current!, provider, scene, { id: user.id, name: user.name, color: colorFor(user.id) });
     c.onChange = rerender;
     c.onEditRequest = (id) => setEditingId(id || null);
+    c.onVoteRejected = () => toast('You have used all your dots. Shift+click one of yours to move it.');
     const ro = new ResizeObserver(([entry]) => c.setSize(entry.contentRect.width, entry.contentRect.height));
     ro.observe(hostRef.current!);
     setCtl(c);
@@ -146,6 +148,7 @@ function BoardView({ info, provider, scene }: { info: BoardInfo; provider: Board
           {ctl && (
             <>
               <Toolbar ctl={ctl} readOnly={!canEdit(role)} />
+              <SessionBar provider={provider} ctl={ctl} userId={user.id} canRun={canEdit(role)} />
               <SelectionBar ctl={ctl} scene={scene} role={role} onComment={openComments} onAi={clusterSelection} />
               <CommentPins ctl={ctl} comments={comments.list} onOpen={openComments} />
               {editingId && canEdit(role) && <TextEditor ctl={ctl} provider={provider} scene={scene} id={editingId} onDone={() => setEditingId(null)} />}
