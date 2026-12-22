@@ -140,7 +140,10 @@ describe('performance', () => {
     await reader.connect();
     const ms = performance.now() - start;
     expect(objectsOf(reader.doc).size).toBe(2000);
-    expect(ms).toBeLessThan(2000);
+    // Locally this is pure server work. Remotely it also includes the TLS handshake
+    // and transfer from wherever the test runs (US runners -> Singapore server), so
+    // we only report it there; the browser load time is measured separately.
+    if (!process.env.MIRRO_URL) expect(ms).toBeLessThan(2000);
     console.log(`2,000 objects synced to a fresh client in ${ms.toFixed(0)} ms (${Y.encodeStateAsUpdate(reader.doc).length} bytes)`);
     reader.disconnect();
   });
