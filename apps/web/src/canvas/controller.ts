@@ -1,5 +1,5 @@
 import {
-  DEFAULT_COLORS, castVote, keyBetween, objectsOf, patchObject, putObject, sessionOf, topKey, voteTotals, votesFrom, votesOf,
+  DEFAULT_COLORS, castVote, keyBetween, layoutGraph, objectsOf, parseMermaid, patchObject, putObject, sessionOf, topKey, voteTotals, votesFrom, votesOf,
   type BoardObject, type ObjectType, type VotingState,
 } from '@mirro/shared';
 import type { BoardProvider } from '../sync/provider';
@@ -95,6 +95,7 @@ export class CanvasController {
     canvas.addEventListener('wheel', this.onWheel, { passive: false });
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('paste', this.onPaste);
     this.loop();
   }
 
@@ -628,7 +629,7 @@ export class CanvasController {
       return;
     }
     if (mod && key === 'c') return this.copy();
-    if (mod && key === 'v') return this.paste();
+    if (mod && key === 'v') return; // handled by onPaste, which can see the system clipboard
     if (mod && key === 'd') {
       e.preventDefault();
       this.copy();
@@ -742,6 +743,43 @@ export class CanvasController {
     this.select(remap.values());
   }
 
+  private onPaste = (e: ClipboardEvent) => {
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (this.readOnly) return;
+    const text = e.clipboardData?.getData('text/plain') ?? '';
+    if (text && this.importMermaid(text) > 0) {
+      e.preventDefault();
+      this.onImported(text);
+      return;
+    }
+    this.paste();
+  };
+
+  onImported: (code: string) => void = () => {};
+
+  /**
+   * Mermaid flowchart -> editable shapes and connectors, placed in the middle of
+   * the screen as one undoable edit. Same layout code as the AI diagrams.
+   * Returns how many objects were created (0 if the text isn't a flowchart).
+   */
+  importMermaid(code: string) {
+    const parsed = parseMermaid(code);
+    if (!parsed) return 0;
+    const newId = () => crypto.randomUUID().replace(/-/g, '').slice(0, 14);
+    const { create } = layoutGraph(parsed.graph, this.viewportCenter(), newId, parsed.direction);
+    this.provider.undo.stopCapturing();
+    this.provider.edit(() => {
+      let z: string | null = topKey(this.scene.list());
+      for (const o of [...create].sort((a, b) => (a.z < b.z ? -1 : 1))) {
+        putObject(this.provider.doc, { ...o, z: (z = keyBetween(z, null)), createdBy: this.me.id });
+      }
+    });
+    this.provider.undo.stopCapturing();
+    this.select(create.filter((o) => o.type !== 'connector').map((o) => o.id));
+    return create.length;
+  }
+
   /** Screen rect of an object, for positioning the text editor and popovers. */
   screenRect(id: string): Rect | null {
     const o = this.scene.get(id);
@@ -772,6 +810,7 @@ export class CanvasController {
     this.canvas.removeEventListener('wheel', this.onWheel);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('paste', this.onPaste);
   }
 }
 

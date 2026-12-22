@@ -26,6 +26,30 @@ const EXAMPLES = [
   'Mobile app -> API gateway -> Auth service; API gateway -> Feed service -> Redis',
 ];
 
+const MERMAID_EXAMPLE = `flowchart LR
+  user([User]) --> api[API]
+  api -->|reads| db[(Postgres)]
+  api --> cache[(Redis)]`;
+
+/** Not AI at all, which is the point: instant, offline, and exact. */
+function MermaidImport({ ctl }: { ctl: CanvasController }) {
+  const [code, setCode] = useState('');
+  return (
+    <section className="ai-action">
+      <h4>Diagram from Mermaid code</h4>
+      <p className="muted small">Paste a <code>flowchart</code> from your docs, or just paste it onto the canvas. No AI involved, so it's instant and works offline.</p>
+      <textarea value={code} onChange={(e) => setCode(e.target.value)} rows={4} placeholder={MERMAID_EXAMPLE} spellCheck={false} className="mono" />
+      <div className="row gap-s">
+        <button className="secondary" disabled={!code.trim()} onClick={() => {
+          const n = ctl.importMermaid(code);
+          if (n) { toast(`Imported ${n} objects. Ctrl+Z to undo.`); setCode(''); } else toast("That doesn't look like a Mermaid flowchart (it should start with flowchart or graph)");
+        }}>Import</button>
+        <button className="chip" onClick={() => setCode(MERMAID_EXAMPLE)}>Example</button>
+      </div>
+    </section>
+  );
+}
+
 const KIND_LABEL: Record<string, string> = { cluster: 'Clustering', diagram: 'Diagram', summary: 'Summary', critique: 'Design review' };
 
 export function AiPanel({ boardId, ctl, scene, provider, role }: {
@@ -110,6 +134,7 @@ export function AiPanel({ boardId, ctl, scene, provider, role }: {
         </button>
       </section>
 
+      {editable && <MermaidImport ctl={ctl} />}
       {editable && <VoiceNotes ctl={ctl} />}
 
       <section>

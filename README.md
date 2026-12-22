@@ -19,6 +19,7 @@ Built for India AI Open, Round 2 (Full Stack, Scale).
 | Persistence and history | Postgres snapshot + incremental update log with compaction; autosaved and named versions; restore as a forward edit |
 | Comments | threads on objects or the board, @mentions with an autocomplete, replies, resolve, notifications with a bell and live toasts |
 | AI facilitator | cluster selected notes into labelled frames, text to diagram, board summary with action items; async with progress, lands as a CRDT edit, Ctrl+Z for the requester and "revert for everyone" |
+| Mermaid import | paste a Mermaid `flowchart` onto the canvas (or into the panel) and get editable shapes and connectors, laid out by the same code as the AI diagrams; no AI, so instant and offline |
 | Good to have | export to PNG, SVG and PDF; retro, user journey and system design templates; smooth at 2,000 objects |
 | Facilitation | **Present**: everyone's screen follows the presenter (they can opt out with one click); click any avatar to follow that person's view; shared countdown timer (stores an end time, not ticks, so late joiners and reconnects are exact) and dot voting with hidden votes until reveal; the AI summary ranks action items by votes |
 | Bonus | voice to sticky notes, "critique my design" (AI leaves review comments on your shapes), Redis pub/sub for running 2+ server instances |
@@ -117,13 +118,13 @@ see the change in the same tick.
 apps/server     Express API, websocket sync, persistence, AI worker
   src/sync        rooms, websocket handling, Postgres storage, Redis bus
   src/routes      REST endpoints
-  src/ai          Gemini client, clustering, diagram layout, summary, critique
+  src/ai          Gemini client, clustering, text-to-diagram, summary, critique
   src/worker      the job runner
 apps/web        React app
   src/canvas      controller (input), renderer (Canvas2D), scene mirror, geometry
   src/sync        websocket + IndexedDB provider
   src/ui          panels, toolbar, dialogs
-packages/shared  board object model, roles, protocol constants
+packages/shared  board object model, roles, protocol, votes/timer, graph layout, Mermaid parser
 ```
 
 ## Tools used

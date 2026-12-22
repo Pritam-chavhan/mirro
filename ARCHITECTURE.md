@@ -163,6 +163,9 @@ sync server ◄─────────────────────�
   layout (longest-path ranks, barycentre ordering) places them. For clustering it returns note ids per theme;
   we lay out frames and move the notes. LLMs are unreliable with coordinates and this keeps output tidy and
   deterministic.
+* **One layout, two front doors.** The graph layout lives in `packages/shared/src/layout.ts`. The worker
+  feeds it Gemini's nodes and edges; the browser feeds it a parsed Mermaid flowchart
+  (`packages/shared/src/mermaid.ts`). Same look, same editable result, and Mermaid needs no network.
 * **Free tier reality.** Gemini's free tier allows a few requests a minute. The worker runs 2 jobs at a time,
   retries 429s with backoff, and if the model is unavailable it falls back to local heuristics (keyword
   grouping, an `A -> B -> C` parser) and says so in the job message. The feature degrades instead of failing.

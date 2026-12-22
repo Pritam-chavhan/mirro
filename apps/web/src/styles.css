@@ -298,3 +298,4 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 }
 .follow-label button { background: #ffffff2e; color: #fff; padding: 4px 9px; border-radius: 7px; font-weight: 600; font-size: 12px; }
 .follow-label button:hover { background: #ffffff4d; }
+.mono { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12px; }

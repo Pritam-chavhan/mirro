@@ -69,6 +69,7 @@ function BoardView({ info, provider, scene }: { info: BoardInfo; provider: Board
     const c = new CanvasController(canvasRef.current!, provider, scene, { id: user.id, name: user.name, color: colorFor(user.id) });
     c.onChange = rerender;
     c.onEditRequest = (id) => setEditingId(id || null);
+    c.onImported = () => toast('Imported the Mermaid diagram as editable shapes. Ctrl+Z to undo.');
     c.onVoteRejected = () => toast('You have used all your dots. Shift+click one of yours to move it.');
     const ro = new ResizeObserver(([entry]) => c.setSize(entry.contentRect.width, entry.contentRect.height));
     ro.observe(hostRef.current!);
