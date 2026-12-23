@@ -63,6 +63,8 @@ last-writer-wins and one lost their words. Now:
 * Every change to text, from the editor or a REST PATCH, is turned into the *smallest* edit (keep the common
   start and end, replace the middle) and applied to the `Y.Text`. A whole-string replace would delete what the
   other person typed in the same moment.
+  When the typed letter equals its neighbour the two strings alone can't say where the edit was, so the editor also
+  passes the caret position.
 * The open editor shows the other person's characters as they type.
 * The cursor is stored as a Yjs **relative position** ("just after this character"), not an index. With plain
   indexes, two people typing at the end of a note got interleaved letters ("paplanrty"); a browser test

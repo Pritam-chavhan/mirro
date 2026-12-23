@@ -328,6 +328,77 @@ kbd {
 .ws-people .avatar { margin: 0; }
 .ws-people p { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
 
+/* --- welcome, film, tour --------------------------------------------------------- */
+.intro-video { position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: var(--paper-2); border: 1px solid var(--line); }
+.intro-video video { width: 100%; height: 100%; display: block; }
+.intro-video button { position: absolute; inset: 0; width: 100%; }
+.intro-video button span {
+  position: absolute; left: 18px; bottom: 18px; width: 54px; height: 54px; display: grid; place-items: center; border-radius: 50%;
+  background: var(--accent); color: #fff; box-shadow: 0 8px 20px -6px #b8401f99; transition: transform 0.15s;
+}
+.intro-video button:hover span { transform: scale(1.08); }
+.intro-video button svg { fill: currentColor; margin-left: 2px; }
+.intro-video button em { position: absolute; right: 14px; bottom: 14px; padding: 3px 8px; border-radius: 6px; background: var(--ink); color: #fff; font-style: normal; font-weight: 600; font-size: 12px; }
+.welcome { position: relative; margin-bottom: 32px; padding: 22px; border: 1px solid var(--line); border-radius: 18px; background: #fff; }
+.welcome-close { position: absolute; top: 10px; right: 10px; }
+.welcome-top { display: grid; grid-template-columns: 1.35fr 1fr; gap: 28px; align-items: center; }
+.welcome-text { display: grid; gap: 12px; padding-right: 14px; }
+.welcome-text h1 { font-size: 30px; line-height: 1.1; text-wrap: balance; }
+.welcome-text p { margin: 0; line-height: 1.5; }
+.features { list-style: none; margin: 20px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.features button { width: 100%; height: 100%; display: flex; gap: 11px; align-items: flex-start; text-align: left; padding: 10px; border-radius: 11px; }
+.features button:hover { background: var(--paper-2); }
+.features button > span:last-child { display: grid; gap: 2px; font-size: 13px; line-height: 1.4; }
+.feature-icon { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; background: #fff3ee; color: var(--accent-ink); }
+.features button:hover .feature-icon { background: var(--accent); color: #fff; }
+
+.watch-link { display: flex; align-items: center; gap: 12px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; text-decoration: none; position: relative; }
+.watch-link:hover { border-color: var(--ink); }
+.watch-link img { width: 96px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 7px; display: block; }
+.watch-link > span:last-child { display: grid; gap: 2px; }
+.watch-play { position: absolute; left: 43px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: #fff; }
+.watch-play svg { fill: currentColor; }
+.watch h1 { font-size: 34px; margin-bottom: 18px; }
+.watch .primary, .modal a.secondary { text-decoration: none; }
+.watch .home { text-decoration: none; }
+.watch-body { display: grid; grid-template-columns: 1fr 230px; gap: 20px; align-items: start; }
+.chapters { list-style: none; margin: 0; padding: 0; display: grid; }
+.chapters button { width: 100%; display: flex; gap: 12px; text-align: left; padding: 6px 9px; border-radius: 8px; font-weight: 600; font-size: 13px; }
+.chapters button:hover { background: var(--paper-2); }
+.chapters .muted { font-weight: 500; font-variant-numeric: tabular-nums; min-width: 30px; }
+
+/* The shadow is the dimming. pointer-events: none lets people use what's highlighted. */
+.tour-ring {
+  position: fixed; z-index: 45; pointer-events: none; border-radius: 14px; border: 2px solid var(--accent);
+  box-shadow: 0 0 0 9999px #1f1d1a47; transition: left 0.28s ease, top 0.28s ease, width 0.28s ease, height 0.28s ease;
+}
+.tour-card {
+  position: fixed; z-index: 46; padding: 14px 16px; border-radius: 14px; background: #fff; box-shadow: 0 24px 50px -16px #0006;
+  display: grid; gap: 10px; transition: left 0.28s ease, top 0.28s ease;
+}
+.tour-card header { display: flex; justify-content: space-between; align-items: center; }
+.tour-card h3 { font-size: 17px; }
+.tour-card header .icon { width: 28px; height: 28px; margin-right: -6px; }
+.tour-card p { margin: 0; line-height: 1.5; }
+.tour-card dl { margin: 0; display: grid; gap: 5px; font-size: 13px; }
+.tour-card dl div { display: grid; grid-template-columns: 84px 1fr; gap: 8px; }
+.tour-card dt { font-weight: 700; color: var(--accent-ink); }
+.tour-card dd { margin: 0; color: var(--ink-2); }
+.tour-card footer { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.tour-progress { flex: 1; height: 4px; border-radius: 2px; background: var(--paper-2); overflow: hidden; margin-right: 8px; }
+.tour-progress i { display: block; height: 100%; background: var(--accent); transition: width 0.28s; }
+.tour-offer {
+  position: fixed; left: 84px; bottom: 16px; z-index: 20; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px;
+  background: #fff; border: 1px solid var(--line); border-radius: 11px; box-shadow: var(--shadow); font-size: 13px;
+}
+.tour-offer .icon { width: 26px; height: 26px; }
+@media (prefers-reduced-motion: reduce) { .tour-ring, .tour-card, .tour-progress i { transition: none; } }
+@media (max-width: 860px) {
+  .welcome-top, .watch-body { grid-template-columns: 1fr; }
+  .features { grid-template-columns: 1fr 1fr; }
+  .welcome-text { padding: 0; }
+}
+
 /* --- phones -------------------------------------------------------------------- */
 @media (max-width: 700px) {
   .dash { padding: 16px 16px 48px; }
@@ -349,4 +420,8 @@ kbd {
   .panel { position: absolute; inset: 0; width: auto; border: 0; z-index: 15; }
   .selection-bar { max-width: calc(100vw - 16px); overflow-x: auto; }
   .toasts { bottom: 76px; width: calc(100vw - 32px); }
+  .welcome { padding: 14px; }
+  .welcome-close { background: #fff; z-index: 1; }
+  .features { grid-template-columns: 1fr; }
+  .tour-offer { left: 8px; bottom: 74px; }
 }

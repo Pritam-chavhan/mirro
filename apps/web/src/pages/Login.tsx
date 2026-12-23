@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, session } from '../lib/api';
 import { Logo } from '../ui/Logo';
+import { Icon } from '../ui/Icon';
+import { VIDEO_LENGTH } from '../ui/IntroVideo';
 
 type Mode = 'guest' | 'login' | 'register';
 
@@ -44,6 +46,12 @@ export function LoginPage() {
         <Logo />
         <h1>Think out loud, together.</h1>
         <p className="muted">A shared canvas for retros, brainstorms and system design, with an AI facilitator that tidies up after you.</p>
+
+        <Link to="/watch" className="watch-link">
+          <img src="/video/poster.jpg" alt="" />
+          <span className="watch-play"><Icon name="play" size={14} /></span>
+          <span><strong>See what it does</strong><span className="muted small">Every feature in {VIDEO_LENGTH}</span></span>
+        </Link>
 
         <div className="segmented">
           {(['guest', 'login', 'register'] as Mode[]).map((m) => (

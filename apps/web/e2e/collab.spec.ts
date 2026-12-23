@@ -2,8 +2,10 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 
 // Helpers ---------------------------------------------------------------------
 
-async function join(browser: Browser, name: string, size = { width: 1280, height: 800 }) {
+async function join(browser: Browser, name: string, size = { width: 1280, height: 800 }, firstTime = false) {
   const context = await browser.newContext({ viewport: size });
+  // most tests are about people who already know their way around
+  if (!firstTime) await context.addInitScript(() => localStorage.setItem('mirro.tour.seen', '1'));
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const page = await context.newPage();
   await page.goto('/login');
@@ -311,4 +313,52 @@ test('a finished AI diagram moves into view for the person who asked', async ({ 
     expect(x).toBeGreaterThan(host.x);
     expect(x).toBeLessThan(host.x + host.width);
   }
+});
+
+test('a new person gets the film, a practice board and a tour of every button', async ({ browser }) => {
+  const a = await join(browser, 'Asha', undefined, true);
+  // a feature tile plays its part of the film
+  await a.getByRole('button', { name: /Ask the AI/ }).click();
+  await expect.poll(() => a.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 20_000 }).toBeGreaterThan(67);
+
+  await a.getByRole('button', { name: 'Show me around' }).click();
+  await expect(a.locator('.status')).toHaveText(/Live/);
+  const card = a.getByRole('dialog', { name: 'Guided tour' });
+  const seen: string[] = [];
+  for (let i = 0; i < 20 && (await card.isVisible()); i++) {
+    seen.push(await card.getByRole('heading').innerText());
+    const box = (await card.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(1280);
+    expect(box.y + box.height).toBeLessThanOrEqual(800);
+    await card.locator('.primary').click();
+    await a.waitForTimeout(400);
+  }
+  expect(seen).toHaveLength(12);
+  expect(new Set(seen).size).toBe(12);
+
+  // it doesn't start again on the next board, but it's one click away
+  await a.goto('/');
+  await newBoard(a);
+  await a.waitForTimeout(500);
+  await expect(card).toHaveCount(0);
+  await a.keyboard.press('?');
+  await a.getByRole('button', { name: 'Take the tour' }).click();
+  await expect(card).toBeVisible();
+  // the dimmed board still takes clicks, so people can try things during the tour
+  await a.mouse.dblclick(640, 420);
+  await a.keyboard.type('Trying it out');
+  await a.keyboard.press('Escape');
+  await expect.poll(async () => (await objects(a)).map((o) => o.text)).toContain('Trying it out');
+});
+
+test('someone invited to a board is offered the tour, not put through it', async ({ browser }) => {
+  const a = await join(browser, 'Asha');
+  const b = await join(browser, 'Ravi', undefined, true);
+  await newBoard(a);
+  await share(a, b, 'viewer');
+  await expect(b.getByRole('dialog', { name: 'Guided tour' })).toHaveCount(0);
+  await b.getByRole('button', { name: 'Show me around' }).click();
+  await expect(b.getByRole('dialog', { name: 'Guided tour' })).toContainText('Your tools');
 });

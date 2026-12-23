@@ -97,7 +97,7 @@ workspaceRoutes.post('/boards', async (req, res) => {
     z.object({
       workspaceId: z.string(),
       title: z.string().trim().min(1).max(80).default('Untitled board'),
-      template: z.enum(['blank', 'retro', 'journey', 'design']).default('blank'),
+      template: z.enum(['blank', 'retro', 'journey', 'design', 'tour']).default('blank'),
     }),
     req.body,
   );

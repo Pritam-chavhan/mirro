@@ -23,7 +23,7 @@ const GROUPS: { title: string; keys: [string, string][] }[] = [
 ];
 
 /** "?" opens a cheat sheet. Kept outside the canvas controller since it's pure UI. */
-export function Shortcuts() {
+export function Shortcuts({ onTour }: { onTour: () => void }) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -39,7 +39,7 @@ export function Shortcuts() {
 
   return (
     <>
-      <button className="help-button" onClick={() => setOpen(true)} title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
+      <button className="help-button" onClick={() => setOpen(true)} title="Help and shortcuts (?)" aria-label="Help and shortcuts">?</button>
       {open && (
         <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
           <div className="modal shortcuts" role="dialog" aria-label="Keyboard shortcuts">
@@ -47,6 +47,10 @@ export function Shortcuts() {
               <h3>Shortcuts</h3>
               <button className="icon" onClick={() => setOpen(false)} aria-label="Close"><Icon name="close" size={16} /></button>
             </header>
+            <div className="row gap">
+              <button className="secondary" onClick={() => { setOpen(false); onTour(); }}>Take the tour</button>
+              <a className="secondary" href="/watch" target="_blank" rel="noreferrer">Watch the film</a>
+            </div>
             <div className="shortcut-grid">
               {GROUPS.map((g) => (
                 <section key={g.title}>

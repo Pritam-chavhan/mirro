@@ -9,6 +9,7 @@ import { LoginPage } from './pages/Login';
 import { DashboardPage } from './pages/Dashboard';
 import { BoardPage } from './pages/Board';
 import { InvitePage, JoinPage } from './pages/Join';
+import { WatchPage } from './pages/Watch';
 
 function RequireAuth({ children }: { children: ReactElement }) {
   const location = useLocation();
@@ -31,7 +32,10 @@ async function adoptTokenFromUrl() {
   history.replaceState(null, '', url.pathname + url.search);
   try {
     const res = await fetch(`${import.meta.env.VITE_API_URL ?? ''}/api/auth/me`, { headers: { authorization: `Bearer ${token}` } });
-    if (res.ok) session.save(token, (await res.json()).user);
+    if (res.ok) {
+      session.save(token, (await res.json()).user);
+      sessionStorage.setItem('mirro.viaToken', '1'); // a script or a demo link: offer the tour, don't start it
+    }
   } catch {
     // network trouble: fall through to the normal sign-in screen
   }
@@ -58,6 +62,7 @@ createRoot(document.getElementById('root')!).render(
   // No StrictMode: its double-mounted effects would open and close every board socket twice in dev.
   <BrowserRouter>
     <Routes>
+      <Route path="/watch" element={<WatchPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/" element={<RequireAuth><DashboardPage /></RequireAuth>} />
       <Route path="/b/:boardId" element={<RequireAuth><BoardPage /></RequireAuth>} />

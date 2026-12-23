@@ -4,6 +4,12 @@ A realtime collaborative whiteboard with an AI facilitator. Many people edit one
 offline edits merge when you come back, and a facilitator groups sticky notes into themes, turns a sentence
 into an editable diagram, and summarises the board into action items.
 
+[![Watch the film: every feature in 3:39](docs/film.jpg)](https://mirro-board.vercel.app/watch)
+
+**[Watch the film](https://mirro-board.vercel.app/watch)** (3:39, with chapters; the file is in this repo at
+[`apps/web/public/video/mirro-tour.mp4`](apps/web/public/video/mirro-tour.mp4)). The AI scenes were recorded on a
+local copy that uses the offline fallback, as the captions say; the live site uses Gemini.
+
 **Live:** https://mirro-board.vercel.app · **API:** https://mirro-server-6qcr.onrender.com/health
 
 Built for India AI Open, Round 2 (Full Stack, Scale).
@@ -13,6 +19,7 @@ Built for India AI Open, Round 2 (Full Stack, Scale).
 | | |
 | --- | --- |
 | Workspaces and roles | email or one-click guest sign-in; workspaces with invite links and members; boards with owner / editor / commenter / viewer enforced on the server (REST *and* websocket), share links per role, live role changes |
+| First visit | a welcome on the home page with the film and nine features (each one plays its part of the film); **Show me around** makes a practice board and points at every button in turn, and the board stays usable while it does; people who arrive on someone else's board are offered the tour instead; it's always behind `?` |
 | Canvas | infinite pan and zoom, sticky notes, rectangles, ellipses, text, connectors, frames; select, marquee, move, resize, multi-select; per-user undo/redo; copy, paste, duplicate, nudge; moving a frame carries its contents; snapping to other objects' edges and centres with alignment guides (Alt to place freely); `?` opens a shortcut sheet |
 | Realtime | Yjs CRDT over our own websocket provider, live cursors with names, everyone's selection shown in their colour; text merges character by character, so two people can type in the same note at once |
 | Offline | edits are kept in IndexedDB and merged on reconnect, and a board can be reopened with no connection at all; a "go offline" switch on the status pill to demo it |
@@ -60,6 +67,7 @@ What they cover (`apps/server/test`):
 * PATCH only changes the fields it sends
 * workspace invites, removing people (their open tab is disconnected at once), the last owner can't leave
 * typed @names count as mentions, replies notify the person who started the thread
+* text edits land at the caret, never split an emoji, and give the right text for 5,000 random edits
 * clustering twice replaces the first run's frames
 * restoring a version reaches a connected client live
 * a 2,000-object board syncs to a fresh client in under 2 s
@@ -69,7 +77,7 @@ What they cover (`apps/server/test`):
 Browser tests (`apps/web/e2e`, Playwright) drive the real app with two or three people at once: live notes
 and presence, AI clustering appearing for everyone and Ctrl+Z removing it, hidden dot votes until reveal,
 presenting, Mermaid paste and undo, a viewer getting no editing tools, reopening a board offline, workspace
-invites, and two-finger pan and zoom.
+invites, two-finger pan and zoom, and the first-visit tour (all twelve steps, always on screen).
 
 ```bash
 npm run e2e -w apps/web     # needs the server and web dev servers running
@@ -164,6 +172,10 @@ see the change in the same tick.
   canvas for a moment and swallowed the click. It now shows only when there is nothing to show. The same runs also
   caught a connection attempt that hung as the network came back; attempts now time out, and a silent line is
   detected and replaced.
+* **"plan" came out as "lanp ".** When two people started a word at the same spot, both words began with a space, and
+  comparing the old and new text can't tell which space is the new one. The edit was credited to the wrong side and the
+  caret drifted into the other person's word. The caret position settles it, so the diff now uses it (about 1 run in 5
+  failed under load before, none in 73 after). The same change stops an edit from splitting an emoji in half.
 * **Clicking a template too early did nothing.** The dashboard ignored the click until the workspace list had
   loaded. A browser test that clicks faster than a person found it.
 * **Share dialog froze in headless Chrome.** `await navigator.clipboard.writeText()` never resolves when the

@@ -4,6 +4,7 @@ import { api, session } from '../lib/api';
 import { Logo } from '../ui/Logo';
 import { timeAgo } from '../lib/time';
 import { colorFor, initials } from '../lib/colors';
+import { Welcome } from '../ui/Welcome';
 import { Toasts, toast } from '../ui/Toasts';
 
 interface Board { id: string; title: string; role: string; updated_at: string; workspace_name: string; workspace_id: string }
@@ -17,11 +18,14 @@ const TEMPLATES = [
   { id: 'design', name: 'System design', blurb: 'A frame to sketch architecture in' },
 ] as const;
 
+const WELCOME_HIDDEN = 'mirro.welcome.hidden';
+
 export function DashboardPage() {
   const [boards, setBoards] = useState<Board[] | null>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [creating, setCreating] = useState<string | null>(null);
   const [params, setParams] = useSearchParams();
+  const [welcome, setWelcome] = useState(() => !localStorage.getItem(WELCOME_HIDDEN));
   const navigate = useNavigate();
   const user = session.user;
 
@@ -46,15 +50,21 @@ export function DashboardPage() {
     }
   }
 
+  function showWelcome(on: boolean) {
+    setWelcome(on);
+    if (on) localStorage.removeItem(WELCOME_HIDDEN);
+    else localStorage.setItem(WELCOME_HIDDEN, '1');
+  }
+
   async function create(template: string) {
     setCreating(template);
-    const name = TEMPLATES.find((t) => t.id === template)!.name;
+    const name = template === 'tour' ? 'Practice board' : TEMPLATES.find((t) => t.id === template)!.name;
     try {
       // a quick click can beat the workspace list; ask for it instead of ignoring the click
       const list = workspaces.length ? workspaces : (await api<{ workspaces: Workspace[] }>('GET', '/workspaces')).workspaces;
       const ws = list.find((w) => w.id === params.get('workspace')) ?? list.find((w) => w.role === 'owner') ?? list[0];
       const res = await api<{ id: string }>('POST', '/boards', { workspaceId: ws.id, title: template === 'blank' ? 'Untitled board' : name, template });
-      navigate(`/b/${res.id}`);
+      navigate(template === 'tour' ? `/b/${res.id}?tour=1` : `/b/${res.id}`);
     } catch (e) {
       toast((e as Error).message);
       setCreating(null);
@@ -66,10 +76,13 @@ export function DashboardPage() {
       <header className="dash-top">
         <Logo />
         <div className="row gap">
+          {!welcome && <button className="ghost" onClick={() => showWelcome(true)}>How Mirro works</button>}
           <span className="muted">{user?.name}</span>
           <button className="ghost" onClick={() => { session.clear(); navigate('/login'); }}>Sign out</button>
         </div>
       </header>
+
+      {welcome && <Welcome name={user?.name} starting={creating === 'tour'} onTour={() => create('tour')} onClose={() => showWelcome(false)} />}
 
       <nav className="workspaces" aria-label="Workspaces">
         <button className={current ? '' : 'on'} onClick={() => setParams({})}>All boards</button>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { canComment, canEdit, canManage, type BoardEvent, type Role } from '@mirro/shared';
 import { api, ApiError, session } from '../lib/api';
 import { BoardProvider } from '../sync/provider';
@@ -21,6 +21,7 @@ import { Logo } from '../ui/Logo';
 import { useComments } from '../ui/useComments';
 import { SessionBar } from '../ui/SessionBar';
 import { FollowBanner } from '../ui/FollowBanner';
+import { markTourSeen, Tour, TourOffer, tourSeen } from '../ui/Tour';
 import { Shortcuts } from '../ui/Shortcuts';
 
 interface BoardInfo { id: string; title: string; role: Role }
@@ -72,6 +73,15 @@ function BoardView({ info, provider, scene }: { info: BoardInfo; provider: Board
   const [editingId, setEditingId] = useState<string | null>(null);
   const [panel, setPanel] = useState<PanelTab | null>(null);
   const [sharing, setSharing] = useState(false);
+  const [params, setParams] = useSearchParams();
+  // Starts by itself on the first board someone makes. On a board they were invited to,
+  // they came to join in, so they get a small offer instead.
+  const [tour, setTour] = useState<'on' | 'offer' | null>(() => {
+    if (params.has('tour')) return 'on';
+    if (tourSeen()) return null;
+    return info.role === 'owner' && !sessionStorage.getItem('mirro.viaToken') ? 'on' : 'offer';
+  });
+  useEffect(() => { if (params.has('tour')) setParams({}, { replace: true }); }, []);
   const comments = useComments(info.id);
 
   // wire up the canvas controller once the <canvas> exists
@@ -81,7 +91,11 @@ function BoardView({ info, provider, scene }: { info: BoardInfo; provider: Board
     c.onEditRequest = (id) => setEditingId(id || null);
     c.onImported = () => toast('Imported the Mermaid diagram as editable shapes. Ctrl+Z to undo.');
     c.onVoteRejected = () => toast('You have used all your dots. Shift+click one of yours to move it.');
-    const ro = new ResizeObserver(([entry]) => c.setSize(entry.contentRect.width, entry.contentRect.height));
+    const ro = new ResizeObserver(([entry]) => {
+      c.setSize(entry.contentRect.width, entry.contentRect.height);
+      // on a fast connection the board can arrive before the canvas knows its size
+      if (provider.synced) c.showBoardOnFirstVisit();
+    });
     ro.observe(hostRef.current!);
     setCtl(c);
     return () => {
@@ -157,7 +171,7 @@ function BoardView({ info, provider, scene }: { info: BoardInfo; provider: Board
           <Presence provider={provider} following={ctl?.following ?? null} onFollow={(id) => ctl?.follow(id)} />
           <Notifications boardId={info.id} provider={provider} onOpen={(objectId) => { if (objectId) ctl?.centerOn(objectId); setPanel('comments'); }} />
           {ctl && <ExportMenu scene={scene} title={title} />}
-          {canManage(role) && <button className="primary" onClick={() => setSharing(true)}>Share</button>}
+          {canManage(role) && <button className="primary share-button" onClick={() => setSharing(true)}>Share</button>}
         </div>
       </header>
 
@@ -169,7 +183,7 @@ function BoardView({ info, provider, scene }: { info: BoardInfo; provider: Board
               <Toolbar ctl={ctl} readOnly={!canEdit(role)} />
               <SessionBar provider={provider} ctl={ctl} userId={user.id} canRun={canEdit(role)} />
               <FollowBanner ctl={ctl} />
-              <Shortcuts />
+              <Shortcuts onTour={() => setTour('on')} />
               <SelectionBar ctl={ctl} scene={scene} role={role} onComment={openComments} onAi={clusterSelection} />
               <CommentPins ctl={ctl} comments={comments.list} onOpen={openComments} />
               {editingId && canEdit(role) && <TextEditor ctl={ctl} provider={provider} scene={scene} id={editingId} onDone={() => setEditingId(null)} />}
@@ -197,6 +211,8 @@ function BoardView({ info, provider, scene }: { info: BoardInfo; provider: Board
         )}
       </div>
 
+      {ctl && provider.ready && tour === 'on' && <Tour onPanel={setPanel} onClose={() => setTour(null)} />}
+      {ctl && provider.ready && tour === 'offer' && <TourOffer onStart={() => setTour('on')} onDismiss={() => { markTourSeen(); setTour(null); }} />}
       {sharing && <ShareDialog boardId={info.id} onClose={() => setSharing(false)} />}
       <Toasts />
     </div>

@@ -11,7 +11,7 @@ export const authRoutes = Router();
 // Login is limited per IP *and* email, so guessing one account's password is slow
 // without one shared office IP locking everyone out.
 const loginLimit = rateLimit({ windowMs: 60_000, max: 10, key: (req) => `${clientIp(req)}|${String(req.body?.email ?? '').toLowerCase()}` });
-const signupLimit = rateLimit({ windowMs: 60_000, max: 20 });
+const signupLimit = rateLimit({ windowMs: 60_000, max: 60 });
 
 const credentials = z.object({
   email: z.string().trim().toLowerCase().email(),
