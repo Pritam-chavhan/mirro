@@ -311,6 +311,7 @@ export class CanvasController {
   }
 
   private fit(b: Rect, maxZoom: number) {
+    if (this.width < 50 || this.height < 50) return; // hidden right now; fitting to nothing would zoom out to a speck
     // fixed margins would eat half of a phone, or of a small window with a panel open
     const pad = Math.min(80, Math.min(this.width, this.height) * 0.08);
     this.cam.zoom = Math.min(maxZoom, Math.max(0.05, Math.min((this.width - pad * 2) / b.w, (this.height - pad * 2) / b.h)));

@@ -17,7 +17,7 @@ export async function clusterNotes(notes: NoteInput[], progress: Progress): Prom
     themes = await askJson({
       system:
         'You group sticky notes from a team workshop into themes. Every note goes in exactly one theme. ' +
-        'Use 2 to 7 themes. Labels are short (2-4 words), specific, in title case. Do not invent note ids.',
+        'Use 2 to 7 themes. Labels are short (2-4 words), specific, in sentence case (only the first word and names capitalised). Do not invent note ids.',
       prompt: JSON.stringify(notes.map((n) => ({ id: n.id, text: n.text }))),
       responseSchema: {
         type: 'object',

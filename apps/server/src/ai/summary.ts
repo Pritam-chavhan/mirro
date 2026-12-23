@@ -25,8 +25,10 @@ export async function summarizeBoard(items: Item[], at: { x: number; y: number }
     result = await askJson({
       system:
         'You are the facilitator of a team whiteboard session. Write a summary of 3 to 5 sentences of what the board ' +
-        'says (decisions, open questions, main themes). Then list concrete action items: start each with a verb, ' +
-        'and only include an owner if the board names one. Do not invent facts that are not on the board.',
+        'says (decisions, open questions, main themes). Then list the action items. Each one is the concrete next step for a note: ' +
+        'start with a verb, say what to do in at most 12 words, and don\'t just copy the note. If notes have votes, ' +
+        'put the most voted first and leave out notes nobody voted for. Only include an owner if the board names one. ' +
+        'Never invent facts, numbers, dates or names that are not on the board.',
       prompt: render(withText),
       responseSchema: {
         type: 'object',
