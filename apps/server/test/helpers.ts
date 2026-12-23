@@ -27,7 +27,7 @@ export class TestClient {
   synced!: Promise<void>;
   private online = false;
 
-  constructor(private boardId: string, private token: string) {
+  constructor(private boardId: string, private token: string, private base = BASE) {
     this.doc.on('update', (update: Uint8Array, origin: unknown) => {
       if (origin === this || !this.online) return;
       this.send((e) => {
@@ -38,7 +38,7 @@ export class TestClient {
   }
 
   connect() {
-    const url = `${BASE.replace(/^http/, 'ws')}/sync/${this.boardId}?token=${this.token}`;
+    const url = `${this.base.replace(/^http/, 'ws')}/sync/${this.boardId}?token=${this.token}`;
     this.ws = new WebSocket(url);
     this.ws.binaryType = 'arraybuffer';
     this.synced = new Promise((resolve, reject) => {

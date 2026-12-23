@@ -12,9 +12,12 @@ export type BusMessage =
   | { t: 'update'; update: string; ai?: { jobId: string; requestedBy: string } }
   | { t: 'awareness'; update: string }
   | { t: 'event'; event: unknown; userId?: string }
+  | { t: 'role'; userId: string; role: string }
   // A room that just loaded asks peers for anything it might have missed between
   // its DB read and its subscription going live. Peers answer with a diff.
-  | { t: 'hello'; stateVector: string };
+  | { t: 'hello'; stateVector: string; from: string }
+  // a peer's answer to hello: whatever the new room is missing (may be empty)
+  | { t: 'catchup'; update: string; to: string };
 
 type Handler = (msg: BusMessage) => void;
 

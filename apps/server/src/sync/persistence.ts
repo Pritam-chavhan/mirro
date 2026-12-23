@@ -35,22 +35,40 @@ export async function appendUpdate(boardId: string, update: Uint8Array) {
 }
 
 /**
- * Folds the update log into the snapshot. We note the highest update id we are
- * folding in *before* encoding, write the snapshot, then delete only rows up to
- * that id. Anything appended meanwhile stays in the log and is replayed on load.
+ * Folds the update log into the snapshot, using only what's in the database.
+ *
+ * An earlier version encoded the room's in-memory doc. That breaks with two
+ * server instances: instance A could compact while an update that instance B
+ * had already written was still on its way to A over Redis. A's snapshot would
+ * miss it, and then A would delete that row. Building the snapshot from
+ * "old snapshot + every row up to max(id)" can't miss anything, because those
+ * rows are exactly what gets deleted. A per-board advisory lock keeps two
+ * instances from compacting the same board at once.
+ *
+ * The merge goes through a fresh Y.Doc rather than Y.mergeUpdates so deleted
+ * content gets garbage-collected and the snapshot doesn't grow forever.
  */
-export async function compact(boardId: string, doc: Y.Doc) {
-  const head = await one<{ max: string | null }>('select max(id) as max from board_updates where board_id = $1', [boardId]);
-  if (!head?.max) return;
-  const state = Y.encodeStateAsUpdate(doc);
+export async function compact(boardId: string) {
   await tx(async (c) => {
+    await c.query('select pg_advisory_xact_lock(hashtext($1))', [boardId]);
+    const head = await c.query<{ max: string | null }>('select max(id) as max from board_updates where board_id = $1', [boardId]);
+    const max = head.rows[0]?.max;
+    if (!max) return;
+    const snap = await c.query<{ data: Buffer }>('select data from board_snapshots where board_id = $1', [boardId]);
+    const rows = await c.query<{ data: Buffer }>('select data from board_updates where board_id = $1 and id <= $2 order by id', [boardId, max]);
+
+    const doc = new Y.Doc();
+    if (snap.rows[0]) Y.applyUpdate(doc, new Uint8Array(snap.rows[0].data));
+    for (const r of rows.rows) Y.applyUpdate(doc, new Uint8Array(r.data));
+    const state = Y.encodeStateAsUpdate(doc);
+    doc.destroy();
+
     await c.query(
       `insert into board_snapshots (board_id, data, upto_id) values ($1, $2, $3)
-       on conflict (board_id) do update set data = excluded.data, upto_id = excluded.upto_id, updated_at = now()
-       where board_snapshots.upto_id < excluded.upto_id`,
-      [boardId, Buffer.from(state), head.max],
+       on conflict (board_id) do update set data = excluded.data, upto_id = excluded.upto_id, updated_at = now()`,
+      [boardId, Buffer.from(state), max],
     );
-    await c.query('delete from board_updates where board_id = $1 and id <= $2', [boardId, head.max]);
+    await c.query('delete from board_updates where board_id = $1 and id <= $2', [boardId, max]);
   });
 }
 

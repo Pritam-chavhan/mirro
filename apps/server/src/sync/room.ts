@@ -7,7 +7,7 @@ import type { WebSocket } from 'ws';
 import { MSG, canEdit, type BoardEvent, type Role } from '@mirro/shared';
 import { config } from '../config.js';
 import { appendUpdate, compact, loadDoc, saveVersion } from './persistence.js';
-import { bus, fromB64, toB64, type BusMessage } from './bus.js';
+import { bus, fromB64, instanceId, toB64, type BusMessage } from './bus.js';
 
 export interface Conn {
   ws: WebSocket;
@@ -43,6 +43,8 @@ export class Room {
   private changedSinceVersion = false;
   private versionTimer: NodeJS.Timeout;
   idleTimer: NodeJS.Timeout | null = null;
+  /** resolves the wait in getRoom once a peer instance has sent what we missed */
+  caughtUp: (() => void) | null = null;
 
   constructor(readonly boardId: string, doc: Y.Doc, pendingUpdates: number) {
     this.doc = doc;
@@ -145,11 +147,14 @@ export class Room {
     }
   }
 
-  setRole(userId: string, role: Role) {
+  setRole(userId: string, role: Role, fromBus = false) {
     for (const conn of this.conns) {
       if (conn.userId !== userId) continue;
       conn.role = role;
     }
+    if (fromBus) return;
+    // that person's socket may be connected to another instance
+    bus.publish(this.boardId, { t: 'role', userId, role });
     this.sendEvent({ kind: 'role', role }, userId);
   }
 
@@ -170,9 +175,15 @@ export class Room {
       awarenessProtocol.applyAwarenessUpdate(this.awareness, fromB64(msg.update), REDIS_ORIGIN);
     } else if (msg.t === 'event') {
       this.sendEvent(msg.event as BoardEvent, msg.userId, true);
+    } else if (msg.t === 'role') {
+      this.setRole(msg.userId, msg.role as Role, true);
     } else if (msg.t === 'hello') {
+      // always answer, even with nothing, so the new room knows it can stop waiting
       const diff = Y.encodeStateAsUpdate(this.doc, fromB64(msg.stateVector));
-      if (diff.length > 2) bus.publish(this.boardId, { t: 'update', update: toB64(diff) });
+      bus.publish(this.boardId, { t: 'catchup', update: toB64(diff), to: msg.from });
+    } else if (msg.t === 'catchup' && msg.to === instanceId) {
+      Y.applyUpdate(this.doc, fromB64(msg.update), REDIS_ORIGIN);
+      this.caughtUp?.();
     }
   }
 
@@ -190,7 +201,7 @@ export class Room {
         await appendUpdate(this.boardId, batch);
         if (++this.sinceCompact >= config.compactAfterUpdates) {
           this.sinceCompact = 0;
-          await compact(this.boardId, this.doc);
+          await compact(this.boardId);
         }
       } catch (err) {
         // keep the bytes and try again; losing an update would mean losing someone's work
@@ -212,7 +223,7 @@ export class Room {
     clearInterval(this.versionTimer);
     await this.flush();
     await this.autoVersion();
-    await compact(this.boardId, this.doc).catch((err) => console.error('compact on close failed', err));
+    await compact(this.boardId).catch((err) => console.error('compact on close failed', err));
     this.awareness.destroy();
     this.doc.destroy();
   }
@@ -263,9 +274,21 @@ export function getRoom(boardId: string): Promise<Room> {
       await closing.get(boardId);
       const { doc, pendingUpdates } = await loadDoc(boardId);
       const room = new Room(boardId, doc, pendingUpdates);
-      rooms.set(boardId, room);
       await bus.subscribe(boardId, (msg) => room.fromBus(msg));
-      if (bus.enabled) bus.publish(boardId, { t: 'hello', stateVector: toB64(Y.encodeStateVector(doc)) });
+      if (bus.enabled) {
+        // Another instance may hold this board with edits it hasn't flushed to Postgres
+        // yet. Ask for them and wait for the first answer (or 250 ms if nobody has the
+        // board open), so the first client here never sees a slightly old board.
+        const answered = new Promise<void>((resolve) => {
+          room.caughtUp = resolve;
+          setTimeout(resolve, 250);
+        });
+        bus.publish(boardId, { t: 'hello', stateVector: toB64(Y.encodeStateVector(doc)), from: instanceId });
+        await answered;
+        room.caughtUp = null;
+      }
+      // only now is it visible to other callers (they've been waiting on `loading`)
+      rooms.set(boardId, room);
       scheduleIdle(room);
       return room;
     })().finally(() => loading.delete(boardId));
