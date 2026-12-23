@@ -311,7 +311,8 @@ export class CanvasController {
   }
 
   private fit(b: Rect, maxZoom: number) {
-    const pad = 80;
+    // fixed margins would eat half of a phone, or of a small window with a panel open
+    const pad = Math.min(80, Math.min(this.width, this.height) * 0.08);
     this.cam.zoom = Math.min(maxZoom, Math.max(0.05, Math.min((this.width - pad * 2) / b.w, (this.height - pad * 2) / b.h)));
     this.cam.x = b.x + b.w / 2 - this.width / 2 / this.cam.zoom;
     this.cam.y = b.y + b.h / 2 - this.height / 2 / this.cam.zoom;
