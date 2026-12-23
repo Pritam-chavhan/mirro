@@ -184,3 +184,34 @@ test('two people typing in the same sticky both keep their words, and see each o
   // both words kept, each in one piece (no "paplanrty")
   expect(text).toMatch(/^Launch( plan party| party plan)$/);
 });
+
+test('the sticky and text tools open an editor you can type in', async ({ browser }) => {
+  const a = await join(browser, 'Asha');
+  await newBoard(a);
+
+  await a.getByRole('button', { name: 'Sticky note' }).click();
+  await a.mouse.click(400, 350);
+  await a.keyboard.type('From the sticky tool');
+  await a.keyboard.press('Escape');
+
+  await a.getByRole('button', { name: 'Text', exact: true }).click();
+  await a.mouse.click(700, 350);
+  await a.keyboard.type('From the text tool');
+  await a.keyboard.press('Escape');
+
+  await expect.poll(async () => (await objects(a)).map((o) => `${o.type}: ${o.text}`).sort())
+    .toEqual(['sticky: From the sticky tool', 'text: From the text tool']);
+
+  // a text box left empty is removed when you click away
+  await a.getByRole('button', { name: 'Text', exact: true }).click();
+  await a.mouse.click(700, 500);
+  await expect(a.locator('textarea.text-editor')).toBeFocused();
+  await a.mouse.click(900, 600);
+  await expect.poll(async () => (await objects(a)).length).toBe(2);
+
+  // clicking the board still takes focus away from the title, and saves it
+  const title = a.getByLabel('Board title');
+  await title.fill('Launch retro');
+  await a.mouse.click(600, 600);
+  await expect(title).not.toBeFocused();
+});

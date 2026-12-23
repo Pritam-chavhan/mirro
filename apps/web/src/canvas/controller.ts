@@ -89,6 +89,7 @@ export class CanvasController {
     this.restoreCamera();
 
     canvas.addEventListener('pointerdown', this.onPointerDown);
+    canvas.addEventListener('mousedown', this.onMouseDown);
     canvas.addEventListener('pointermove', this.onPointerMove);
     canvas.addEventListener('pointerup', this.onPointerUp);
     canvas.addEventListener('pointerleave', this.onPointerLeave);
@@ -360,8 +361,17 @@ export class CanvasController {
     return this.cam.toWorld(e.clientX - r.left, e.clientY - r.top);
   }
 
+  /**
+   * The sticky and text tools open the text editor on pointerdown. The browser's own
+   * mousedown action comes right after and moves focus to the page, which blurred the
+   * new editor straight away: the note stayed empty and an empty text box was deleted.
+   * onPointerDown takes focus off whatever had it, so nothing is lost by stopping this.
+   */
+  private onMouseDown = (e: MouseEvent) => e.preventDefault();
+
   private onPointerDown = (e: PointerEvent) => {
     this.canvas.setPointerCapture(e.pointerId);
+    (document.activeElement as HTMLElement | null)?.blur(); // saves an open editor or the board title
     this.onEditRequest(''); // commits any open text editor
     const p = this.point(e);
     this.provider.undo.stopCapturing(); // one gesture = one undo step
@@ -850,6 +860,7 @@ export class CanvasController {
     cancelAnimationFrame(this.raf);
     this.unsub.forEach((fn) => fn());
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
+    this.canvas.removeEventListener('mousedown', this.onMouseDown);
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
     this.canvas.removeEventListener('pointerleave', this.onPointerLeave);
