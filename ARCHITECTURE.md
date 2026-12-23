@@ -112,7 +112,10 @@ The client writes every update to IndexedDB (`y-indexeddb`) as well as the socke
 editing continues against the local doc and the status pill says "Offline, saving locally". The provider
 reconnects with exponential backoff plus jitter (so a server restart isn't hit by every client in the same
 second), and the normal handshake merges both directions. Closing the tab while offline is fine: the edits
-are in IndexedDB and go up next time the board opens. There's a "go offline" toggle on the status pill so
+are in IndexedDB and go up next time the board opens. Reopening works too: a
+small service worker (`apps/web/public/sw.js`) keeps the app's own files, and the board page falls back to its
+saved copy when the API can't be reached. The local copy is per person, so on a shared computer nobody
+inherits someone else's unsynced edits, and it's deleted when access is removed. There's a "go offline" toggle on the status pill so
 this can be shown without pulling a cable.
 
 ## Storage: snapshots plus incremental updates
@@ -141,7 +144,7 @@ Versions are full doc snapshots in `board_versions`: autosaved every 10 minutes 
 by hand, and saved right before any restore. Restore is not a rewind. The server loads the old version into
 a scratch doc, diffs it against the live doc, and writes the difference as one normal transaction. So
 everyone sees it live, an offline client's edits still merge on top later, and a restore can itself be
-restored away.
+restored away. Named versions are kept; autosaves are pruned to the latest 30 per board.
 
 ## The AI facilitator
 
@@ -169,6 +172,7 @@ sync server ◄─────────────────────�
   2. Everyone else, or anyone later, can press "Revert for everyone". When the server applied the job it
      stored an inverse (ids it created, previous values of fields it changed). Revert replays that as a new
      transaction. Objects deleted since are skipped instead of resurrected.
+     Clustering the same notes again removes the earlier run's emptied frames, and the inverse puts them back.
 * **The model never does geometry.** For text-to-diagram Gemini returns nodes and edges only; a small layered
   layout (longest-path ranks, barycentre ordering) places them. For clustering it returns note ids per theme;
   we lay out frames and move the notes. LLMs are unreliable with coordinates and this keeps output tidy and
@@ -190,8 +194,8 @@ sync server ◄─────────────────────�
 ```
                     ┌──────────── one free Render container ─────────────┐
  browsers ──wss──►  │ launch.ts balancer ──► server-1 ─┐                 │
- tests ──https──►   │   (round-robin ws,  ──► server-2 ─┤◄─ Redis pub/sub ┼──► Render Key Value (free)
-                    │    REST by board)      AI worker ─┘                 │
+ tests ──https──►   │   (by board id,     ──► server-2 ─┤◄─ Redis pub/sub ┼──► Render Key Value (free)
+                    │                        AI worker ─┘                 │
                     └──────────────────────────────┬─────────────────────┘
                                                    ▼  Postgres (Supabase)
 ```
@@ -214,7 +218,8 @@ sync server ◄─────────────────────�
 * **Catch-up on load.** Instances record which boards they hold in a Redis set. When an instance opens a
   board another instance holds, it reads Postgres, then publishes a `hello` with its state vector and waits
   for the holder's `catchup` reply with anything not yet flushed, before serving the board. If nobody else
-  holds it, there's no wait. (A fixed 250 ms wait was the first version; on the free tier's small CPU the
+  holds it, there's no wait. Each instance also renews an "alive" key every 15 s, so one that crashed without
+  cleaning up is ignored after 45 s instead of making its boards wait forever. (A fixed 250 ms wait was the first version; on the free tier's small CPU the
   holder could still be busy applying a 2,000-object write, and a client saw the board empty for a moment.
   The live test suite caught it.)
 * **Compaction reads only the database** (snapshot + rows ≤ max id, merged in a fresh doc, under a per-board
@@ -242,6 +247,15 @@ sync server ◄─────────────────────�
   2,000 objects: page open to board drawn in 1.4 s when the board isn't in server memory, 0.6 s when it is.
   The page starts the websocket sync in parallel with the board-info request, so a board open costs one
   round trip, not two.
+
+## People: workspaces and boards
+
+* A **workspace** holds boards. Members join with an invite link and can edit every board in it; its creator is the owner.
+* A **board** can also be shared on its own, with a link per role. A role set on the board wins over the one
+  that comes from the workspace.
+* Removing someone takes effect immediately. The server closes their open sockets (on every instance, over
+  Redis) with code 4403, ignores anything still in flight, and their client stops reconnecting. Removing a
+  workspace member also revokes the invite link they came in with.
 
 ## Security notes
 

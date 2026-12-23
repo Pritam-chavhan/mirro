@@ -12,10 +12,10 @@ Built for India AI Open, Round 2 (Full Stack, Scale).
 
 | | |
 | --- | --- |
-| Workspaces and roles | email or one-click guest sign-in, workspaces, boards, owner / editor / commenter / viewer enforced on the server (REST *and* websocket), share links per role, live role changes |
+| Workspaces and roles | email or one-click guest sign-in; workspaces with invite links and members; boards with owner / editor / commenter / viewer enforced on the server (REST *and* websocket), share links per role, live role changes |
 | Canvas | infinite pan and zoom, sticky notes, rectangles, ellipses, text, connectors, frames; select, marquee, move, resize, multi-select; per-user undo/redo; copy, paste, duplicate, nudge; moving a frame carries its contents; snapping to other objects' edges and centres with alignment guides (Alt to place freely); `?` opens a shortcut sheet |
 | Realtime | Yjs CRDT over our own websocket provider, live cursors with names, everyone's selection shown in their colour; text merges character by character, so two people can type in the same note at once |
-| Offline | edits are kept in IndexedDB and merged on reconnect; a "go offline" switch on the status pill to demo it |
+| Offline | edits are kept in IndexedDB and merged on reconnect, and a board can be reopened with no connection at all; a "go offline" switch on the status pill to demo it |
 | Persistence and history | Postgres snapshot + incremental update log with compaction; autosaved and named versions; restore as a forward edit |
 | Comments | threads on objects or the board, @mentions with an autocomplete, replies, resolve, notifications with a bell and live toasts |
 | AI facilitator | cluster selected notes into labelled frames, text to diagram, board summary with action items; async with progress, lands as a CRDT edit, Ctrl+Z for the requester and "revert for everyone" |
@@ -51,12 +51,16 @@ MIRRO_URL=https://mirro-server-6qcr.onrender.com npm test   # or against the dep
 
 What they cover (`apps/server/test`):
 
+* 12 editors adding notes at the same time: every copy ends up identical
 * 6 websocket clients and 60 parallel REST writes on one board: nothing lost, all replicas identical
 * two people editing different fields of the same object at once: both edits survive
 * two people typing in the same note at once: both keep their words (server test and a two-browser test)
 * a client goes offline, edits, reconnects: everything merges
 * viewer/commenter can't write over REST, and a viewer's websocket writes are dropped by the server
 * PATCH only changes the fields it sends
+* workspace invites, removing people (their open tab is disconnected at once), the last owner can't leave
+* typed @names count as mentions, replies notify the person who started the thread
+* clustering twice replaces the first run's frames
 * restoring a version reaches a connected client live
 * a 2,000-object board syncs to a fresh client in under 2 s
 * AI: clustering end to end (applied, visible to a client that didn't ask, reverted for everyone), text to
@@ -64,7 +68,8 @@ What they cover (`apps/server/test`):
 
 Browser tests (`apps/web/e2e`, Playwright) drive the real app with two or three people at once: live notes
 and presence, AI clustering appearing for everyone and Ctrl+Z removing it, hidden dot votes until reveal,
-presenting, Mermaid paste and undo, and a viewer getting no editing tools.
+presenting, Mermaid paste and undo, a viewer getting no editing tools, reopening a board offline, workspace
+invites, and two-finger pan and zoom.
 
 ```bash
 npm run e2e -w apps/web     # needs the server and web dev servers running
@@ -147,6 +152,13 @@ see the change in the same tick.
   every request had fallen back to the local heuristics without anyone noticing. The fallback now logs why,
   and the worker tries a short list of current models (`gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite`,
   then `gemini-3.5-flash`), remembering whichever works.
+* **The sticky tool lost what you typed.** Picking the tool and clicking the board opened an editor, and the
+  browser's own mousedown then moved focus away and closed it. Double-click worked, and every test used
+  double-click. There is now a test for each way of adding text.
+* **A crashed server slowed its boards down for good.** Its id stayed in the Redis list of who holds a board, so
+  every later load waited 3 s for an answer that couldn't come. Instances now renew a key that expires.
+* **Clicking a template too early did nothing.** The dashboard ignored the click until the workspace list had
+  loaded. A browser test that clicks faster than a person found it.
 * **Share dialog froze in headless Chrome.** `await navigator.clipboard.writeText()` never resolves when the
   permission prompt can't show. The link list now refreshes first and the clipboard is fire-and-forget.
 * **The AI echo.** Clients applied AI updates and then sent them straight back to the server. Harmless (Yjs
