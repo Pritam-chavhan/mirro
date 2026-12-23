@@ -22,7 +22,7 @@ Built for India AI Open, Round 2 (Full Stack, Scale).
 | Mermaid import | paste a Mermaid `flowchart` onto the canvas (or into the panel) and get editable shapes and connectors, laid out by the same code as the AI diagrams; no AI, so instant and offline |
 | Good to have | export to PNG, SVG and PDF; retro, user journey and system design templates; smooth at 2,000 objects |
 | Facilitation | **Present**: everyone's screen follows the presenter (they can opt out with one click); click any avatar to follow that person's view; shared countdown timer (stores an end time, not ticks, so late joiners and reconnects are exact) and dot voting with hidden votes until reveal; the AI summary ranks action items by votes |
-| Bonus | voice to sticky notes, "critique my design" (AI leaves review comments on your shapes), Redis pub/sub for running 2+ server instances |
+| Bonus | voice to sticky notes, "critique my design" (AI leaves review comments on your shapes), **two server instances live**, synced with Redis pub/sub (free Render Key Value) |
 
 ## Running it locally
 
@@ -91,7 +91,8 @@ see the change in the same tick.
 | piece | where |
 | --- | --- |
 | web | Vercel (`apps/web`) |
-| sync/API server + AI worker | Render free web service, two processes via `src/launch.ts` (`render.yaml`) |
+| sync/API servers + AI worker | Render free web service running a small balancer, **two server instances** and the worker as separate processes (`src/launch.ts`, `render.yaml`) |
+| Redis | Render Key Value, free, pub/sub between the two instances |
 | Postgres | Supabase, through the **session** pooler: `LISTEN/NOTIFY` doesn't work through a transaction pooler |
 | keep-awake | the server pings its own public URL every 10 minutes (Render counts that as traffic), with a GitHub Actions ping as backup, so the free instance never cold-starts during a test |
 | AI | Gemini 2.5 Flash, free tier |
@@ -119,6 +120,13 @@ see the change in the same tick.
   put the free instance to sleep and the tests hit it while it was waking up. The GitHub Actions keep-alive
   should have prevented that, but scheduled workflows on a brand-new repo were skipped for hours. The server
   now pings its own public URL every 10 minutes, which Render counts as traffic.
+* **Two instances, four new bugs.** Turning on the second instance made the tests find: (1) a PATCH right
+  after a POST could reach the other instance before Redis relayed the create, so REST now goes to the board's
+  home instance; (2) a board opened on a "cold" instance could briefly miss the other's unflushed edits, so
+  loading now waits for a catch-up from peers; (3) compacting from the in-memory doc could delete an update
+  the other instance had saved but not yet relayed, so compaction now reads only the database; (4) three
+  processes with default pools would open ~33 Postgres connections against the free pooler's ~15, so pools
+  are sized per process.
 * **Share dialog froze in headless Chrome.** `await navigator.clipboard.writeText()` never resolves when the
   permission prompt can't show. The link list now refreshes first and the clipboard is fire-and-forget.
 * **The AI echo.** Clients applied AI updates and then sent them straight back to the server. Harmless (Yjs

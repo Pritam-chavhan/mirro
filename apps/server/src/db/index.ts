@@ -6,7 +6,10 @@ const isLocal = /localhost|host=\/|127\.0\.0\.1/.test(config.databaseUrl);
 
 export const pool = new pg.Pool({
   connectionString: config.databaseUrl,
-  max: 10,
+  // Supabase's free session pooler allows ~15 connections for the whole project.
+  // With two servers and a worker, each process gets a small pool (set by launch.ts);
+  // extra queries just wait their turn in the pool's queue.
+  max: Number(process.env.DB_POOL_MAX ?? 10),
   // Keep connections open between requests. The default closes them after 10s idle,
   // and re-opening a TLS connection to the Supabase pooler costs ~100 ms each time,
   // which showed up as a slow first request when opening a board.

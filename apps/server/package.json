@@ -8,7 +8,9 @@
     "worker": "tsx src/worker/index.ts",
     "dev:worker": "tsx watch src/worker/index.ts",
     "typecheck": "tsc -p .",
-    "start:all": "node --import tsx src/launch.ts"
+    "start:all": "node --import tsx src/launch.ts",
+    "build": "node build.mjs",
+    "start:prod": "node --enable-source-maps dist/launch.js"
   },
   "dependencies": {
     "@mirro/shared": "*",
@@ -34,6 +36,7 @@
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"

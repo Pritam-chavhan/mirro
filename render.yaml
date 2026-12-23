@@ -1,28 +1,33 @@
-# Render blueprint: one free web service running the sync/API server and the
-# AI worker as two processes (apps/server/src/launch.ts).
+# Render blueprint, all free tier:
+#  - mirro-server: one web service running a small load balancer, two sync/API
+#    server processes and the AI worker (apps/server/src/launch.ts)
+#  - mirro-bus: free Render Key Value (Valkey, Redis-compatible) used only for
+#    pub/sub between the two server instances. Board data lives in Postgres.
 services:
   - type: web
     name: mirro-server
     runtime: node
     plan: free
     region: singapore
-    buildCommand: npm ci --include=dev
-    startCommand: npm run start:all -w apps/server
+    buildCommand: npm ci --include=dev && npm run build -w apps/server
+    startCommand: npm run start:prod -w apps/server
     healthCheckPath: /health
     # Only redeploy when server code changes. A deploy drops every open websocket
     # for a few seconds (clients reconnect), so docs/test/web commits shouldn't cause one.
     buildFilter:
       paths:
-        - apps/server/src/**
+        - apps/server/**
         - packages/shared/**
         - package.json
         - package-lock.json
-        - apps/server/package.json
+        - render.yaml
     envVars:
       - key: NODE_ENV
         value: production
       - key: EVAL_HOOKS
         value: "1"
+      - key: SERVER_INSTANCES
+        value: "2"
       - key: JWT_SECRET
         generateValue: true
       - key: WEB_ORIGIN
@@ -32,4 +37,14 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: REDIS_URL
-        sync: false # optional, only for running 2+ instances
+        fromService:
+          type: keyvalue
+          name: mirro-bus
+          property: connectionString
+
+  - type: keyvalue
+    name: mirro-bus
+    plan: free
+    region: singapore
+    ipAllowList: [] # internal network only
+    maxmemoryPolicy: noeviction

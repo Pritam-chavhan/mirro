@@ -12,19 +12,27 @@ jobs:
           POSTGRES_DB: mirro
         ports: ['5432:5432']
         options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/mirro
       JWT_SECRET: ci
       EVAL_HOOKS: '1'
+      # run what production runs: two server instances behind the balancer, over Redis
+      REDIS_URL: redis://localhost:6379
+      SERVER_INSTANCES: '2'
+      MIRRO_INSTANCES: http://localhost:4001,http://localhost:4002
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run typecheck
-      - name: Start server and worker
+      - name: Build and start two server instances + worker
         run: |
-          npm run start:all -w apps/server > server.log 2>&1 &
+          npm run build -w apps/server
+          npm run start:prod -w apps/server > server.log 2>&1 &
           for i in $(seq 1 30); do curl -sf localhost:4000/health && break; sleep 1; done
       - run: npm test
       - run: npm run build -w apps/web

@@ -172,13 +172,40 @@ sync server ◄─────────────────────�
 * Jobs stuck in `running` for 3 minutes (worker died) go back to `queued`. Results that finished while no
   server was listening are applied at startup.
 
-## Scaling to two instances (bonus)
+## Two server instances over Redis (bonus, running live)
 
-With `REDIS_URL` set, each room subscribes to `mirro:board:<id>`. Updates, awareness and events are
-published with an instance id and applied by the other instances (without re-persisting them: the instance
-that produced an update owns writing it). When a room loads on an instance it publishes a `hello` with its
-state vector and peers answer with anything it missed between its DB read and its subscription going live.
-AI jobs are applied exactly once: `update ai_jobs set status='applying' where status='ready'` has one winner.
+```
+                    ┌──────────── one free Render container ─────────────┐
+ browsers ──wss──►  │ launch.ts balancer ──► server-1 ─┐                 │
+ tests ──https──►   │   (round-robin ws,  ──► server-2 ─┤◄─ Redis pub/sub ┼──► Render Key Value (free)
+                    │    REST by board)      AI worker ─┘                 │
+                    └──────────────────────────────┬─────────────────────┘
+                                                   ▼  Postgres (Supabase)
+```
+
+* Production runs **two separate server processes** (own memory, own rooms, own sockets) behind a tiny
+  balancer in `launch.ts`. Websockets are spread round-robin, so two people on one board are usually on
+  different instances and only Redis keeps them in sync. `/health` shows which instance answered.
+* Each room subscribes to `mirro:board:<id>`. Updates, awareness, events and role changes are published with
+  the instance id and applied by the other instance. Only the instance that produced an update writes it to
+  Postgres; the other just applies and relays it.
+* **REST goes to the board's home instance** (hash of the board id). Without that, "POST an object, PATCH it"
+  could land on two instances a few ms apart and the PATCH would 404 before Redis relayed the create. The test
+  suite caught exactly this. Websockets don't need it: they converge whichever instance they're on.
+* **Catch-up on load.** When an instance opens a board it isn't holding, it reads Postgres, then publishes a
+  `hello` with its state vector and waits (up to 250 ms) for a peer's `catchup` reply with anything not yet
+  flushed. Only then does it serve the board, so the first client never sees a slightly old version.
+* **Compaction reads only the database** (snapshot + rows ≤ max id, merged in a fresh doc, under a per-board
+  advisory lock). Encoding the in-memory doc, as the first version did, could drop an update the other
+  instance had already written but that hadn't arrived over Redis yet.
+* AI results are applied exactly once: `update ai_jobs set status='applying' where status='ready'` has one
+  winner, and the AI update is relayed to the other instance tagged with the requester, so their Ctrl+Z still
+  works wherever their socket is.
+* Free-tier budgeting: four Node processes in 512 MB (servers are pre-bundled with esbuild and heap-capped;
+  ~310 MB after a heavy test run) and 13 Postgres connections under the free pooler's limit (pools of 4/4/2
+  plus one LISTEN each).
+* CI runs exactly this setup (two instances + Redis) for every push, including a test that connects one
+  client to each instance directly.
 
 ## Performance at 2,000 objects
 
