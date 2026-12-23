@@ -39,7 +39,9 @@ jobs:
       - name: Browser tests (two and three people on one board)
         run: |
           npx playwright install --with-deps chromium
-          npm run dev -w apps/web > web.log 2>&1 &
+          # test the production build (what users get), not the dev server, which
+          # re-optimises dependencies and reloads the page on its first visit
+          npm run preview -w apps/web -- --port 5173 --strictPort > web.log 2>&1 &
           for i in $(seq 1 30); do curl -sf localhost:5173 > /dev/null && break; sleep 1; done
           npm run e2e -w apps/web
       - if: failure()

@@ -192,9 +192,12 @@ sync server ◄─────────────────────�
 * **REST goes to the board's home instance** (hash of the board id). Without that, "POST an object, PATCH it"
   could land on two instances a few ms apart and the PATCH would 404 before Redis relayed the create. The test
   suite caught exactly this. Websockets don't need it: they converge whichever instance they're on.
-* **Catch-up on load.** When an instance opens a board it isn't holding, it reads Postgres, then publishes a
-  `hello` with its state vector and waits (up to 250 ms) for a peer's `catchup` reply with anything not yet
-  flushed. Only then does it serve the board, so the first client never sees a slightly old version.
+* **Catch-up on load.** Instances record which boards they hold in a Redis set. When an instance opens a
+  board another instance holds, it reads Postgres, then publishes a `hello` with its state vector and waits
+  for the holder's `catchup` reply with anything not yet flushed, before serving the board. If nobody else
+  holds it, there's no wait. (A fixed 250 ms wait was the first version; on the free tier's small CPU the
+  holder could still be busy applying a 2,000-object write, and a client saw the board empty for a moment.
+  The live test suite caught it.)
 * **Compaction reads only the database** (snapshot + rows ≤ max id, merged in a fresh doc, under a per-board
   advisory lock). Encoding the in-memory doc, as the first version did, could drop an update the other
   instance had already written but that hadn't arrived over Redis yet.
