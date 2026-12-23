@@ -12,7 +12,8 @@ export type BusMessage =
   | { t: 'update'; update: string; ai?: { jobId: string; requestedBy: string } }
   | { t: 'awareness'; update: string }
   | { t: 'event'; event: unknown; userId?: string }
-  | { t: 'role'; userId: string; role: string }
+  // role null = access removed
+  | { t: 'role'; userId: string; role: string | null }
   // A room that just loaded asks peers for anything it might have missed between
   // its DB read and its subscription going live. Peers answer with a diff.
   | { t: 'hello'; stateVector: string; from: string }
@@ -22,6 +23,9 @@ export type BusMessage =
 type Handler = (msg: BusMessage) => void;
 
 export const instanceId = newId();
+
+const HEARTBEAT_S = 15;
+const aliveKey = (id: string) => `mirro:alive:${id}`;
 
 class Bus {
   private pub?: Redis;
@@ -37,6 +41,8 @@ class Bus {
       if (from === instanceId) return;
       this.handlers.get(channel)?.(msg);
     });
+    void this.heartbeat();
+    setInterval(() => void this.heartbeat(), HEARTBEAT_S * 1000).unref();
     console.log(`bus: redis pub/sub on, instance ${instanceId}`);
   }
 
@@ -58,6 +64,11 @@ class Bus {
     await this.sub.unsubscribe(channel);
   }
 
+  /** "I'm alive", with an expiry. An instance that crashes stops renewing it. */
+  private async heartbeat() {
+    await this.pub?.set(aliveKey(instanceId), '1', 'EX', HEARTBEAT_S * 3).catch(() => {});
+  }
+
   // Which instances currently hold a board in memory. A loading instance only waits
   // for a catch-up when someone actually has the board; otherwise it serves at once.
   async addHolder(boardId: string) {
@@ -69,7 +80,14 @@ class Bus {
   async otherHolders(boardId: string): Promise<string[]> {
     if (!this.pub) return [];
     const all = await this.pub.smembers(`mirro:holders:${boardId}`).catch(() => [] as string[]);
-    return all.filter((id) => id !== instanceId);
+    const others = all.filter((id) => id !== instanceId);
+    if (!others.length) return [];
+    // An instance that was killed never took itself off the list. Without this check
+    // every later load of its boards would wait 3 s for an answer that can't come.
+    const alive = await this.pub.mget(others.map(aliveKey)).catch(() => others.map(() => '1'));
+    const dead = others.filter((_, i) => !alive[i]);
+    if (dead.length) await this.pub.srem(`mirro:holders:${boardId}`, ...dead).catch(() => {});
+    return others.filter((_, i) => alive[i]);
   }
 
   publish(boardId: string, msg: BusMessage) {

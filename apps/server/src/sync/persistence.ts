@@ -78,6 +78,15 @@ export async function saveVersion(boardId: string, doc: Y.Doc, label: string, us
     'insert into board_versions (id, board_id, label, data, object_count, created_by) values ($1, $2, $3, $4, $5, $6)',
     [id, boardId, label, Buffer.from(Y.encodeStateAsUpdate(doc)), listObjects(doc).length, userId],
   );
+  // Each version is a full copy of the board. Named ones are kept; autosaves only the
+  // latest 30, so an active board can't fill the database.
+  if (!userId) {
+    await query(
+      `delete from board_versions where id in (
+         select id from board_versions where board_id = $1 and created_by is null order by created_at desc offset 30)`,
+      [boardId],
+    );
+  }
   return id;
 }
 

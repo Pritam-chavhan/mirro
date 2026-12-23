@@ -1,4 +1,5 @@
-import type { Server } from 'node:http';
+import type { IncomingMessage, Server } from 'node:http';
+import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { userFromToken } from '../auth.js';
 import { roleOn } from '../access.js';
@@ -13,7 +14,16 @@ const HEARTBEAT_MS = 25_000;
 export function attachSync(server: Server) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
 
-  server.on('upgrade', async (req, socket, head) => {
+  server.on('upgrade', (req, socket, head) => {
+    // A rejected promise in an event handler would take the whole process down with it,
+    // and everyone's sockets too. A failed lookup should only cost this one connection.
+    upgrade(req, socket, head).catch((err) => {
+      console.error('websocket upgrade failed', err);
+      socket.destroy();
+    });
+  });
+
+  async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     const url = new URL(req.url ?? '/', 'http://x');
     const match = url.pathname.match(/^\/sync\/([a-z0-9]+)$/);
     if (!match) return socket.destroy();
@@ -25,8 +35,13 @@ export function attachSync(server: Server) {
       return socket.destroy();
     }
 
-    wss.handleUpgrade(req, socket, head, (ws) => void onConnection(ws, match[1], { userId: user.id, name: user.name, role }));
-  });
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      onConnection(ws, match[1], { userId: user.id, name: user.name, role }).catch((err) => {
+        console.error(`could not open board ${match[1]}`, err);
+        ws.close(1011, 'could not open board'); // the client retries with backoff
+      });
+    });
+  }
 
   // Drop sockets that stopped answering pings (laptop lid closed, wifi gone).
   // Their awareness state is removed on close, so ghost cursors go away.
@@ -53,6 +68,9 @@ export function attachSync(server: Server) {
     ws.on('message', (data) => early.push(toBytes(data)));
 
     const room = await getRoom(boardId);
+    // They may have closed the tab while the board was loading. That 'close' event is
+    // already gone, so joining now would leave a ghost that keeps the room in memory.
+    if (ws.readyState !== ws.OPEN) return scheduleIdle(room);
     const conn: Conn = { ws, ...who, clientIds: new Set() };
     room.join(conn);
 

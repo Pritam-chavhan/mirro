@@ -147,15 +147,21 @@ export class Room {
     }
   }
 
-  setRole(userId: string, role: Role, fromBus = false) {
-    for (const conn of this.conns) {
+  /** Applies to open sockets at once. null means access was removed, so their sockets are closed. */
+  setRole(userId: string, role: Role | null, fromBus = false) {
+    for (const conn of [...this.conns]) {
       if (conn.userId !== userId) continue;
-      conn.role = role;
+      if (role) conn.role = role;
+      else {
+        // closing takes a round trip; refuse anything they send in the meantime
+        conn.role = 'viewer';
+        conn.ws.close(4403, 'access removed');
+      }
     }
     if (fromBus) return;
     // that person's socket may be connected to another instance
     bus.publish(this.boardId, { t: 'role', userId, role });
-    this.sendEvent({ kind: 'role', role }, userId);
+    if (role) this.sendEvent({ kind: 'role', role }, userId);
   }
 
   /** Edits from REST (incl. the eval hooks). Same doc, same broadcast path as the canvas. */
@@ -176,7 +182,7 @@ export class Room {
     } else if (msg.t === 'event') {
       this.sendEvent(msg.event as BoardEvent, msg.userId, true);
     } else if (msg.t === 'role') {
-      this.setRole(msg.userId, msg.role as Role, true);
+      this.setRole(msg.userId, msg.role as Role | null, true);
     } else if (msg.t === 'hello') {
       // always answer, even with nothing, so the new room knows it can stop waiting
       const diff = Y.encodeStateAsUpdate(this.doc, fromB64(msg.stateVector));
@@ -305,6 +311,21 @@ export function getRoom(boardId: string): Promise<Room> {
 
 export function peekRoom(boardId: string) {
   return rooms.get(boardId);
+}
+
+/** Role changes reach the person's open sockets even if this instance doesn't hold the board. */
+export function applyRole(boardId: string, userId: string, role: Role | null) {
+  const room = rooms.get(boardId);
+  if (room) return room.setRole(userId, role);
+  bus.publish(boardId, { t: 'role', userId, role });
+  if (role) bus.publish(boardId, { t: 'event', event: { kind: 'role', role }, userId });
+}
+
+/** Same for events: use the local room if there is one, otherwise whoever holds it. */
+export function emitEvent(boardId: string, event: BoardEvent, onlyUserId?: string) {
+  const room = rooms.get(boardId);
+  if (room) room.sendEvent(event, onlyUserId);
+  else bus.publish(boardId, { t: 'event', event, userId: onlyUserId });
 }
 
 export function scheduleIdle(room: Room) {
