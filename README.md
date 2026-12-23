@@ -159,6 +159,11 @@ see the change in the same tick.
   every later load waited 3 s for an answer that couldn't come. Instances now renew a key that expires.
 * **"Undo" on an AI design review did nothing.** The job's inverse covered board objects but not the comments it
   had left. It now records those too (a comment someone replied to is kept).
+* **One offline note in ten went missing under load.** The new "reopen offline" browser test failed about 10% of the
+  time when run 40 times in parallel. While offline, every reconnect attempt put the "Loading board" cover over the
+  canvas for a moment and swallowed the click. It now shows only when there is nothing to show. The same runs also
+  caught a connection attempt that hung as the network came back; attempts now time out, and a silent line is
+  detected and replaced.
 * **Clicking a template too early did nothing.** The dashboard ignored the click until the workspace list had
   loaded. A browser test that clicks faster than a person found it.
 * **Share dialog froze in headless Chrome.** `await navigator.clipboard.writeText()` never resolves when the

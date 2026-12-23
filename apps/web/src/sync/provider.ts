@@ -15,6 +15,11 @@ export const LOCAL = Symbol('local');
 export const MY_AI = Symbol('my-ai');
 const REMOTE = Symbol('remote');
 
+/** give up on a connection attempt that hasn't opened by then */
+const CONNECT_TIMEOUT_MS = 8_000;
+/** the server relays our own cursor heartbeat back every 15 s, so this much silence means a dead line */
+const SILENCE_MS = 45_000;
+
 /**
  * Our own small Yjs websocket provider. We wrote it instead of using y-websocket
  * for two reasons: the server speaks a couple of extra message types (board
@@ -37,6 +42,10 @@ export class BoardProvider {
   private ws: WebSocket | null = null;
   private retries = 0;
   private retryTimer: number | undefined;
+  private watchdog: number | undefined;
+  private lastHeard = 0;
+  /** true once there's something to show and edit, from the server or from the copy on this device */
+  ready = false;
   private destroyed = false;
   private listeners = new Set<() => void>();
   private eventListeners = new Set<(e: BoardEvent) => void>();
@@ -49,6 +58,12 @@ export class BoardProvider {
     // One local copy per person: on a shared computer, the next person to sign in must
     // not inherit (or upload) someone else's unsynced edits.
     this.local = new IndexeddbPersistence(`mirro:${boardId}:${userId}`, this.doc);
+
+    this.local.once('synced', () => {
+      // a saved copy can be used straight away; whatever is newer on the server merges in
+      if (objectsOf(this.doc).size) this.markReady();
+    });
+    this.watchdog = window.setInterval(() => this.checkLine(), 5_000);
 
     this.doc.on('update', (update: Uint8Array, origin: unknown) => {
       // remote and AI updates came from the server, no need to echo them back
@@ -74,6 +89,7 @@ export class BoardProvider {
     const ws = new WebSocket(syncUrl(this.boardId));
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
+    this.lastHeard = Date.now();
 
     ws.onopen = () => {
       this.retries = 0;
@@ -85,22 +101,63 @@ export class BoardProvider {
         this.send(MSG.AWARENESS, (e) => encoding.writeVarUint8Array(e, update));
       }
     };
-    ws.onmessage = (ev) => this.receive(new Uint8Array(ev.data as ArrayBuffer));
+    ws.onmessage = (ev) => {
+      this.lastHeard = Date.now();
+      this.receive(new Uint8Array(ev.data as ArrayBuffer));
+    };
     ws.onclose = (ev) => {
       if (this.ws !== ws) return;
-      this.ws = null;
-      if (ev.code === 4403) return this.accessGone();
-      // everyone else's cursor is stale now; they'll come back with the next sync
-      const others = [...this.awareness.getStates().keys()].filter((id) => id !== this.doc.clientID);
-      awarenessProtocol.removeAwarenessStates(this.awareness, others, REMOTE);
-      this.setStatus('offline');
-      if (!this.forcedOffline) this.scheduleReconnect();
+      if (ev.code === 4403) {
+        this.ws = null;
+        return this.accessGone();
+      }
+      this.lost();
     };
+  }
+
+  /** The connection is gone, or as good as gone. Clean up and try again later. */
+  private lost() {
+    this.ws = null;
+    // everyone else's cursor is stale now; they'll come back with the next sync
+    const others = [...this.awareness.getStates().keys()].filter((id) => id !== this.doc.clientID);
+    awarenessProtocol.removeAwarenessStates(this.awareness, others, REMOTE);
+    this.setStatus('offline');
+    // nothing saved here and no server: an empty board you can draw on beats a spinner
+    this.markReady();
+    if (!this.forcedOffline) this.scheduleReconnect();
+  }
+
+  /**
+   * A socket can hang without ever closing: a connection attempt made just as the network
+   * changes, or a laptop that moved to another wifi. The browser only notices after minutes,
+   * and until then edits would pile up here while the pill says "Live".
+   */
+  private checkLine() {
+    const ws = this.ws;
+    if (!ws || this.forcedOffline) return;
+    // browsers slow a hidden tab's timers to one a minute, heartbeat included, so silence proves nothing there
+    if (document.hidden) this.lastHeard = Date.now();
+    const silent = Date.now() - this.lastHeard;
+    const hung = ws.readyState === WebSocket.CONNECTING ? silent > CONNECT_TIMEOUT_MS : silent > SILENCE_MS;
+    if (hung) this.drop();
+  }
+
+  private drop() {
+    const ws = this.ws;
+    this.lost(); // first, so the old socket's own close event is ignored
+    ws?.close();
+  }
+
+  private markReady() {
+    if (this.ready) return;
+    this.ready = true;
+    this.emit();
   }
 
   /** Access was removed: stop for good and don't leave a copy of the board on this computer. */
   private accessGone() {
     window.clearTimeout(this.retryTimer);
+    window.clearInterval(this.watchdog);
     this.destroyed = true;
     void this.local.clearData();
     this.setStatus('no-access');
@@ -129,7 +186,10 @@ export class BoardProvider {
   }
 
   private reconnectNow = () => {
-    if (this.ws || this.forcedOffline) return;
+    if (this.forcedOffline || this.destroyed || this.ws?.readyState === WebSocket.OPEN) return;
+    // an attempt started before the network was back may never finish, so start a new one
+    this.closeSocket();
+    this.retries = 0;
     window.clearTimeout(this.retryTimer);
     this.connect();
   };
@@ -165,6 +225,7 @@ export class BoardProvider {
         if (encoding.length(encoder) > 1) this.ws?.send(encoding.toUint8Array(encoder));
         if (kind === syncProtocol.messageYjsSyncStep2 && !this.synced) {
           this.synced = true;
+          this.ready = true;
           this.emit();
         }
         break;
@@ -235,6 +296,7 @@ export class BoardProvider {
     this.destroyed = true;
     this.goodbye();
     window.clearTimeout(this.retryTimer);
+    window.clearInterval(this.watchdog);
     window.removeEventListener('online', this.reconnectNow);
     window.removeEventListener('beforeunload', this.goodbye);
     this.closeSocket();

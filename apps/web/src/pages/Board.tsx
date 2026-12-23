@@ -178,7 +178,7 @@ function BoardView({ info, provider, scene }: { info: BoardInfo; provider: Board
                 <button onClick={() => ctl.zoomToFit()} title="Zoom to fit (Shift+1)">{Math.round(ctl.cam.zoom * 100)}%</button>
                 <button onClick={() => ctl.zoomBy(1.2)} aria-label="Zoom in">+</button>
               </div>
-              {!provider.synced && provider.status !== 'offline' && <div className="loading-veil">Loading board…</div>}
+              {!provider.ready && <div className="loading-veil">Loading board…</div>}
             </>
           )}
         </div>
