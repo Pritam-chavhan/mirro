@@ -17,7 +17,8 @@ export const aiRoutes = Router();
 aiRoutes.use(requireUser);
 
 const request = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('cluster'), objectIds: z.array(z.string()).min(2).max(300) }),
+  // no objectIds (or an empty list) means "every sticky on the board"
+  z.object({ kind: z.literal('cluster'), objectIds: z.array(z.string()).max(300).optional() }),
   z.object({ kind: z.literal('diagram'), prompt: z.string().trim().min(3).max(2000), at: z.object({ x: z.number(), y: z.number() }) }),
   z.object({ kind: z.literal('summary') }),
   z.object({ kind: z.literal('critique'), objectIds: z.array(z.string()).max(300).optional() }),
@@ -89,8 +90,8 @@ function buildInput(doc: Y.Doc, body: z.infer<typeof request>): JobInput {
   const byId = new Map(all.map((o) => [o.id, o]));
 
   if (body.kind === 'cluster') {
-    const notes = body.objectIds
-      .map((id) => byId.get(id))
+    const picked = body.objectIds?.length ? body.objectIds.map((id) => byId.get(id)) : all;
+    const notes = picked
       .filter((o): o is BoardObject => !!o && (o.type === 'sticky' || o.type === 'text') && o.text.trim() !== '');
     if (notes.length < 2) throw badRequest('Select at least two sticky notes with text');
     return { kind: 'cluster', notes: notes.map(({ id, text, x, y, w, h }) => ({ id, text, x, y, w, h })) };
