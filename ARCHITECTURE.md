@@ -27,7 +27,7 @@ by construction, not by keeping two things in step.
 ## The data model
 
 A board is one `Y.Doc`. Inside it, `doc.getMap('objects')` maps object id to a nested `Y.Map` of fields
-(`type, x, y, w, h, text, color, z, from, to`).
+(`type, x, y, w, h, text, color, z, from, to`). `text` is a `Y.Text`, so text merges character by character.
 
 Why a nested map per object instead of one JSON value per object: two people editing the *same* sticky
 at the same time. If Asha drags it while Ravi retypes it, the doc gets `x/y` from Asha and `text` from
@@ -55,10 +55,20 @@ So the conflict rules in Mirro are:
 | Same field of one object (two people drag it) | one value wins, the same on every screen |
 | Delete vs edit | the delete wins (the object's map is gone) |
 | Creates anywhere | all kept, ids are random so they never collide |
+| Two people typing in the same note | every character kept: `text` is a `Y.Text` |
 
-Text inside an object is a plain string, so two people typing in the *same* sticky at the same instant
-resolves last-writer-wins for that field. Using `Y.Text` would merge characters instead; it was a
-conscious trade-off for a simpler renderer and REST API, and it's the first thing I'd change.
+**Text.** The first version stored text as a plain string, so two people typing in one sticky resolved
+last-writer-wins and one lost their words. Now:
+
+* Every change to text, from the editor or a REST PATCH, is turned into the *smallest* edit (keep the common
+  start and end, replace the middle) and applied to the `Y.Text`. A whole-string replace would delete what the
+  other person typed in the same moment.
+* The open editor shows the other person's characters as they type.
+* The cursor is stored as a Yjs **relative position** ("just after this character"), not an index. With plain
+  indexes, two people typing at the end of a note got interleaved letters ("paplanrty"); a browser test
+  caught it. Anchored to the character on its left, each cursor stays at the end of its own word.
+* REST still reads and writes `text` as a plain string; boards saved before the change are upgraded on their
+  first edit.
 
 ## Facilitation state
 
@@ -241,6 +251,5 @@ sync server ◄─────────────────────�
 
 ## What I'd do next
 
-* `Y.Text` for object text, for character-level merging.
 * A spatial index (R-tree) for hit-testing past ~20k objects.
 * Run the worker as its own service instead of a second process in the same container (free hosting limit).

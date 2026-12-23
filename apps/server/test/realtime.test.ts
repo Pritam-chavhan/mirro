@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { listObjects, objectsOf, putObject } from '@mirro/shared';
+import { listObjects, objectsOf, patchObject, putObject, readObject } from '@mirro/shared';
 import { api, evalSession, TestClient, waitFor, sleep } from './helpers.js';
 
 // These run against a live server: `EVAL_HOOKS=1 npm start` in another terminal,
@@ -46,8 +46,28 @@ describe('realtime sync', () => {
     await waitFor(() => objectsOf(a.doc).has(data.id) && objectsOf(b.doc).has(data.id));
 
     objectsOf(a.doc).get(data.id)!.set('x', 500); // a moves it
-    objectsOf(b.doc).get(data.id)!.set('text', 'renamed'); // b retypes it at the same moment
-    await waitFor(() => objectsOf(a.doc).get(data.id)!.get('text') === 'renamed' && objectsOf(b.doc).get(data.id)!.get('x') === 500);
+    b.doc.transact(() => patchObject(b.doc, data.id, { text: 'renamed' })); // b retypes it at the same moment
+    const text = (c: TestClient) => readObject(data.id, objectsOf(c.doc).get(data.id)!).text;
+    await waitFor(() => text(a) === 'renamed' && objectsOf(b.doc).get(data.id)!.get('x') === 500);
+    a.disconnect();
+    b.disconnect();
+  });
+
+  it('two people typing in the same sticky at the same moment keep both their words', async () => {
+    const s = await evalSession();
+    const { data } = await api('POST', `/api/boards/${s.board_id}/objects`, s.editor_token, { type: 'sticky', x: 0, y: 0, text: 'Plan the launch' });
+    const a = new TestClient(s.board_id, s.editor_token);
+    const b = new TestClient(s.board_id, s.owner_token);
+    await Promise.all([a.connect(), b.connect()]);
+    await waitFor(() => objectsOf(a.doc).has(data.id) && objectsOf(b.doc).has(data.id));
+    const text = (c: TestClient) => readObject(data.id, objectsOf(c.doc).get(data.id)!).text;
+
+    // both edit before either has seen the other's change
+    a.doc.transact(() => patchObject(a.doc, data.id, { text: 'Plan the big launch' }));
+    b.doc.transact(() => patchObject(b.doc, data.id, { text: 'Plan the launch party' }));
+
+    await waitFor(() => text(a) === text(b) && text(a).length > 'Plan the launch'.length + 6);
+    expect(text(a)).toBe('Plan the big launch party');
     a.disconnect();
     b.disconnect();
   });

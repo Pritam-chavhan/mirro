@@ -156,3 +156,31 @@ test('a test browser can open a board straight from an eval-session token', asyn
   await expect(page.locator('.role')).toHaveText('editor');
   expect(page.url()).not.toContain('token='); // removed from the address bar
 });
+
+test('two people typing in the same sticky both keep their words, and see each other live', async ({ browser }) => {
+  const a = await join(browser, 'Asha');
+  const b = await join(browser, 'Ravi');
+  await newBoard(a);
+  await share(a, b);
+
+  await a.mouse.dblclick(500, 350);
+  await a.keyboard.type('Launch');
+  await a.keyboard.press('Escape');
+  await expect.poll(async () => (await objects(b)).map((o) => o.text)).toContain('Launch');
+
+  // both open the same sticky and type at the end at the same time
+  await a.mouse.dblclick(500, 350);
+  await b.mouse.dblclick(500, 350);
+  await a.keyboard.press('End');
+  await b.keyboard.press('End');
+  await Promise.all([a.keyboard.type(' plan', { delay: 40 }), b.keyboard.type(' party', { delay: 40 })]);
+
+  // each editor shows the other person's words without closing it
+  await expect.poll(() => a.locator('textarea.text-editor').inputValue()).toMatch(/party/);
+  await expect.poll(() => b.locator('textarea.text-editor').inputValue()).toMatch(/plan/);
+  await a.keyboard.press('Escape');
+  await b.keyboard.press('Escape');
+  const text = (await objects(a)).find((o) => o.type === 'sticky')!.text;
+  // both words kept, each in one piece (no "paplanrty")
+  expect(text).toMatch(/^Launch( plan party| party plan)$/);
+});

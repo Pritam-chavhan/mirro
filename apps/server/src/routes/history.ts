@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import * as Y from 'yjs';
-import { canEdit, canView, objectsOf } from '@mirro/shared';
+import { canEdit, canView, objectsOf, setText, textOf, textValue } from '@mirro/shared';
 import { requireUser } from '../auth.js';
 import { requireRole } from '../access.js';
 import { query } from '../db/index.js';
@@ -63,7 +63,9 @@ export function restoreInto(live: Y.Doc, old: Y.Doc) {
     }
     for (const key of [...target.keys()]) if (!oldMap.has(key)) target.delete(key);
     oldMap.forEach((value, key) => {
-      if (target!.get(key) !== value) target!.set(key, value);
+      // Y types belong to one doc and can't be moved into another, so text is copied as content
+      if (key === 'text') setText(textOf(target!), textValue(value));
+      else if (target!.get(key) !== value) target!.set(key, value);
     });
   });
 }

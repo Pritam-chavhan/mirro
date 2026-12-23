@@ -14,7 +14,7 @@ Built for India AI Open, Round 2 (Full Stack, Scale).
 | --- | --- |
 | Workspaces and roles | email or one-click guest sign-in, workspaces, boards, owner / editor / commenter / viewer enforced on the server (REST *and* websocket), share links per role, live role changes |
 | Canvas | infinite pan and zoom, sticky notes, rectangles, ellipses, text, connectors, frames; select, marquee, move, resize, multi-select; per-user undo/redo; copy, paste, duplicate, nudge; moving a frame carries its contents; snapping to other objects' edges and centres with alignment guides (Alt to place freely); `?` opens a shortcut sheet |
-| Realtime | Yjs CRDT over our own websocket provider, live cursors with names, everyone's selection shown in their colour |
+| Realtime | Yjs CRDT over our own websocket provider, live cursors with names, everyone's selection shown in their colour; text merges character by character, so two people can type in the same note at once |
 | Offline | edits are kept in IndexedDB and merged on reconnect; a "go offline" switch on the status pill to demo it |
 | Persistence and history | Postgres snapshot + incremental update log with compaction; autosaved and named versions; restore as a forward edit |
 | Comments | threads on objects or the board, @mentions with an autocomplete, replies, resolve, notifications with a bell and live toasts |
@@ -53,6 +53,7 @@ What they cover (`apps/server/test`):
 
 * 6 websocket clients and 60 parallel REST writes on one board: nothing lost, all replicas identical
 * two people editing different fields of the same object at once: both edits survive
+* two people typing in the same note at once: both keep their words (server test and a two-browser test)
 * a client goes offline, edits, reconnects: everything merges
 * viewer/commenter can't write over REST, and a viewer's websocket writes are dropped by the server
 * PATCH only changes the fields it sends
@@ -137,6 +138,10 @@ see the change in the same tick.
   both instances, each instance had to load every board, and a 2,000-object board took 2.7 s to open on the
   free tier's small CPU. Boards now have a home instance (by id) for REST and websockets: 0.6 s again, and the
   tests pin clients to each instance to keep proving the Redis path, including against the live site.
+* **Two people typing in one note.** Text was first a plain string, so the last person to type won and the other
+  lost their words. It's now a `Y.Text` with minimal-diff updates. The first try at keeping cursors in place
+  shifted plain indexes, and two people typing at the end of a note got interleaved letters ("paplanrty"),
+  which a browser test caught; cursors are now Yjs relative positions anchored to the character on their left.
 * **Share dialog froze in headless Chrome.** `await navigator.clipboard.writeText()` never resolves when the
   permission prompt can't show. The link list now refreshes first and the clipboard is fire-and-forget.
 * **The AI echo.** Clients applied AI updates and then sent them straight back to the server. Harmless (Yjs

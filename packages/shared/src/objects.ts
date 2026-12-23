@@ -37,8 +37,45 @@ export const metaOf = (doc: Y.Doc) => doc.getMap<unknown>('meta');
 
 export const EDITABLE_FIELDS = ['type', 'x', 'y', 'w', 'h', 'text', 'color', 'z', 'from', 'to'] as const;
 
+/**
+ * Object text is a Y.Text, not a plain string, so two people typing in the same
+ * sticky at the same time both keep every keystroke (Yjs merges character by
+ * character). Boards made before this change have plain strings; reading accepts
+ * both, and the first edit upgrades it.
+ */
+export const textValue = (v: unknown) => (v instanceof Y.Text ? v.toString() : typeof v === 'string' ? v : '');
+
+/**
+ * Turn `ytext` into `next` with the smallest edit: keep the common start and end,
+ * replace only the middle. A whole-string replace would delete whatever someone
+ * else typed at the same moment; a minimal edit leaves it alone.
+ */
+export function setText(ytext: Y.Text, next: string) {
+  const prev = ytext.toString();
+  if (prev === next) return;
+  let start = 0;
+  while (start < prev.length && start < next.length && prev[start] === next[start]) start++;
+  let endPrev = prev.length;
+  let endNext = next.length;
+  while (endPrev > start && endNext > start && prev[endPrev - 1] === next[endNext - 1]) {
+    endPrev--;
+    endNext--;
+  }
+  if (endPrev > start) ytext.delete(start, endPrev - start);
+  if (endNext > start) ytext.insert(start, next.slice(start, endNext));
+}
+
+/** The object's Y.Text, upgrading a legacy plain-string text on the way. Call inside a transaction. */
+export function textOf(ymap: Y.Map<unknown>) {
+  const v = ymap.get('text');
+  if (v instanceof Y.Text) return v;
+  const t = new Y.Text(textValue(v));
+  ymap.set('text', t);
+  return t;
+}
+
 export function readObject(id: string, ymap: Y.Map<unknown>): BoardObject {
-  const o = Object.fromEntries(ymap.entries()) as Partial<BoardObject>;
+  const o = Object.fromEntries(ymap.entries()) as Partial<BoardObject> & { text?: unknown };
   return {
     id,
     type: (o.type ?? 'rect') as ObjectType,
@@ -46,7 +83,7 @@ export function readObject(id: string, ymap: Y.Map<unknown>): BoardObject {
     y: num(o.y),
     w: num(o.w, 160),
     h: num(o.h, 100),
-    text: typeof o.text === 'string' ? o.text : '',
+    text: textValue(o.text),
     color: o.color,
     z: o.z ?? 'a0',
     from: o.from,
@@ -66,7 +103,8 @@ export function listObjects(doc: Y.Doc): BoardObject[] {
 export function putObject(doc: Y.Doc, obj: BoardObject) {
   const ymap = new Y.Map<unknown>();
   for (const [k, v] of Object.entries(obj)) {
-    if (k !== 'id' && v !== undefined) ymap.set(k, v);
+    if (k === 'id' || v === undefined) continue;
+    ymap.set(k, k === 'text' ? new Y.Text(String(v)) : v);
   }
   objectsOf(doc).set(obj.id, ymap);
 }
@@ -76,7 +114,8 @@ export function patchObject(doc: Y.Doc, id: string, fields: Partial<BoardObject>
   if (!ymap) return false;
   for (const [k, v] of Object.entries(fields)) {
     if (k === 'id') continue;
-    if (v === undefined || v === null) ymap.delete(k);
+    if (k === 'text') setText(textOf(ymap), v == null ? '' : String(v));
+    else if (v === undefined || v === null) ymap.delete(k);
     else if (ymap.get(k) !== v) ymap.set(k, v);
   }
   return true;
