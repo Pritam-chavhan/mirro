@@ -76,10 +76,14 @@ export function layoutClusters(notes: NoteInput[], themes: Themes, source: strin
   let cursorX = x0;
   let z: string | null = '0'; // frames go to the back
   themes.themes.forEach((theme) => {
+    // size the grid for the largest note in the theme, so resized notes don't overlap
+    const inTheme = theme.noteIds.map((id) => byId.get(id)!);
+    const cellW = Math.max(NOTE_W, ...inTheme.map((n) => n.w));
+    const cellH = Math.max(NOTE_H, ...inTheme.map((n) => n.h));
     const cols = theme.noteIds.length > 4 ? 2 : 1;
     const rows = Math.ceil(theme.noteIds.length / cols);
-    const w = PAD * 2 + cols * NOTE_W + (cols - 1) * GAP;
-    const h = HEADER + PAD + rows * NOTE_H + (rows - 1) * GAP;
+    const w = PAD * 2 + cols * cellW + (cols - 1) * GAP;
+    const h = HEADER + PAD + rows * cellH + (rows - 1) * GAP;
 
     z = keyBetween(z, '1');
     plan.create.push(frameObj(cursorX, y0, w, h, theme.label, z));
@@ -88,8 +92,8 @@ export function layoutClusters(notes: NoteInput[], themes: Themes, source: strin
       plan.patch.push({
         id,
         fields: {
-          x: cursorX + PAD + (i % cols) * (NOTE_W + GAP),
-          y: y0 + HEADER + Math.floor(i / cols) * (NOTE_H + GAP),
+          x: cursorX + PAD + (i % cols) * (cellW + GAP),
+          y: y0 + HEADER + Math.floor(i / cols) * (cellH + GAP),
           w: note.w || NOTE_W,
           h: note.h || NOTE_H,
         },

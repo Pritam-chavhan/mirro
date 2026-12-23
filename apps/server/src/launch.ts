@@ -11,10 +11,10 @@ import { fileURLToPath } from 'node:url';
  * and restarts any of them that dies. A slow or crashing LLM call can't block a
  * websocket, because the worker doesn't share an event loop with the servers.
  *
- * With more than one server, this process becomes a tiny round-robin load
- * balancer in front of them (HTTP and websocket upgrades). Two browsers on the
- * same board then usually land on *different* instances, and only Redis pub/sub
- * (src/sync/bus.ts) keeps them in sync. On paid hosting each instance would be
+ * With more than one server, this process also becomes a tiny load balancer in
+ * front of them (HTTP and websocket upgrades). Each board has a home instance, and
+ * Redis pub/sub (src/sync/bus.ts) keeps any other instance that has it open in sync
+ * (see `route` below for why). On paid hosting each instance would be
  * its own machine behind the platform's load balancer and this file would go away;
  * the server code doesn't change.
  */

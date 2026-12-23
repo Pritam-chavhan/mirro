@@ -136,6 +136,23 @@ describe('permissions', () => {
   });
 });
 
+describe('a full room', () => {
+  it('12 editors writing at once all end up with the same board', async () => {
+    const s = await evalSession();
+    const people = Array.from({ length: 12 }, () => new TestClient(s.board_id, s.editor_token));
+    await Promise.all(people.map((p) => p.connect()));
+    for (let round = 0; round < 20; round++) {
+      people.forEach((p, i) => p.doc.transact(() =>
+        putObject(p.doc, { id: `p${i}r${round}`, type: 'sticky', x: i * 200, y: round * 150, w: 180, h: 120, text: `${i}/${round}`, z: 'i' })));
+      await sleep(15);
+    }
+    await waitFor(() => people.every((p) => objectsOf(p.doc).size === 240), 20_000);
+    const boards = people.map((p) => JSON.stringify(listObjects(p.doc)));
+    expect(new Set(boards).size).toBe(1);
+    people.forEach((p) => p.disconnect());
+  });
+});
+
 describe('history', () => {
   it('restores a version as a forward edit that connected clients see', async () => {
     const s = await evalSession();

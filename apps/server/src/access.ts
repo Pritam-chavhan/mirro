@@ -34,3 +34,9 @@ export async function requireRole(boardId: string, userId: string, check: (r: Ro
   if (!check(role)) throw forbidden(`Your role on this board is ${role}`);
   return role;
 }
+
+/** SQL: ids of everyone who can open board $1, invited directly or through its workspace. */
+export const BOARD_PEOPLE = `
+  select user_id from board_members where board_id = $1
+  union
+  select wm.user_id from workspace_members wm join boards b on b.workspace_id = wm.workspace_id where b.id = $1`;

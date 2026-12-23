@@ -75,10 +75,15 @@ aiRoutes.post('/boards/:boardId/ai/jobs/:jobId/revert', async (req, res) => {
   );
   if (!job) throw notFound('Job not found');
   if (job.status !== 'done' || !job.inverse) throw badRequest(`Can't revert a job that is ${job.status}`);
+  // two people pressing revert at once: the one whose update matches does it, the other gets the 400
+  const mine = await one(
+    `update ai_jobs set status = 'reverted', message = $2, updated_at = now() where id = $1 and status = 'done' returning id`,
+    [jobId, `Reverted by ${req.user!.name}`],
+  );
+  if (!mine) throw badRequest('Someone else just reverted this');
 
   const room = await getRoom(boardId);
   room.transactAi({ kind: 'ai', jobId, requestedBy: req.user!.id }, (doc) => applyInverse(doc, job.inverse!));
-  await query(`update ai_jobs set status = 'reverted', message = $2, updated_at = now() where id = $1`, [jobId, `Reverted by ${req.user!.name}`]);
   await notify('ai_progress', jobId);
   res.json({ ok: true });
 });
@@ -90,7 +95,7 @@ function buildInput(doc: Y.Doc, body: z.infer<typeof request>): JobInput {
   const byId = new Map(all.map((o) => [o.id, o]));
 
   if (body.kind === 'cluster') {
-    const picked = body.objectIds?.length ? body.objectIds.map((id) => byId.get(id)) : all;
+    const picked = body.objectIds?.length ? body.objectIds.map((id) => byId.get(id)) : all.filter((o) => o.type === 'sticky');
     const notes = picked
       .filter((o): o is BoardObject => !!o && (o.type === 'sticky' || o.type === 'text') && o.text.trim() !== '');
     if (notes.length < 2) throw badRequest('Select at least two sticky notes with text');
@@ -131,6 +136,8 @@ const inside = (o: BoardObject, f: BoardObject) => {
 interface Inverse {
   deleteIds: string[];
   restore: { id: string; fields: Record<string, unknown> }[];
+  /** objects the job removed, put back as they were on revert (missing on old jobs) */
+  recreate?: BoardObject[];
 }
 
 /**
@@ -139,7 +146,20 @@ interface Inverse {
  * after the requester's undo stack is gone.
  */
 export function applyPlan(doc: Y.Doc, jobId: string, plan: Plan): Inverse {
-  const inverse: Inverse = { deleteIds: [], restore: [] };
+  const inverse: Inverse = { deleteIds: [], restore: [], recreate: [] };
+
+  // Clustering the same notes again would leave the previous run's frames behind, empty,
+  // under the new ones. Remove a frame only if an AI job made it and everything in it is moving out.
+  if (plan.patch.length) {
+    const moving = new Set(plan.patch.map((p) => p.id));
+    const all = listObjects(doc);
+    for (const f of all.filter((o) => o.type === 'frame' && o.aiJob)) {
+      const contents = all.filter((o) => o.id !== f.id && o.type !== 'connector' && inside(o, f));
+      if (!contents.length || !contents.every((o) => moving.has(o.id))) continue;
+      inverse.recreate!.push(f);
+      objectsOf(doc).delete(f.id);
+    }
+  }
 
   // lift new objects above everything currently on the board, keeping their order
   let z: string | null = topKeyOf(doc);
@@ -165,6 +185,7 @@ export function applyPlan(doc: Y.Doc, jobId: string, plan: Plan): Inverse {
 
 export function applyInverse(doc: Y.Doc, inverse: Inverse) {
   for (const id of inverse.deleteIds) objectsOf(doc).delete(id);
+  for (const obj of inverse.recreate ?? []) if (!objectsOf(doc).has(obj.id)) putObject(doc, obj);
   for (const { id, fields } of inverse.restore) patchObject(doc, id, fields as Partial<BoardObject>);
 }
 
@@ -179,7 +200,7 @@ async function applyReadyJob(jobId: string) {
   try {
     const room = await getRoom(job.board_id);
     const origin: AiOrigin = { kind: 'ai', jobId, requestedBy: job.requested_by };
-    let inverse: Inverse = { deleteIds: [], restore: [] };
+    let inverse: Inverse = { deleteIds: [], restore: [], recreate: [] };
     if (job.plan.create.length || job.plan.patch.length) {
       room.transactAi(origin, (doc) => {
         inverse = applyPlan(doc, jobId, job.plan);

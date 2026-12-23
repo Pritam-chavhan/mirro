@@ -34,7 +34,7 @@ app.get('/health', async (_req, res) => {
 // the base URL) lands on the web app instead of a JSON 404. Query strings, such as
 // ?token=, are kept.
 const webApp = config.webOrigin.split(',')[0];
-app.get(['/', '/b/:id', '/boards/:id', '/board/:id', '/join/:token'], (req, res) => {
+app.get(['/', '/b/:id', '/boards/:id', '/board/:id', '/join/:token', '/invite/:token'], (req, res) => {
   res.redirect(302, webApp + req.originalUrl);
 });
 

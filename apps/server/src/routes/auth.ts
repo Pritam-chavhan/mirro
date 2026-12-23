@@ -4,13 +4,13 @@ import { checkPassword, hashPassword, requireUser, signToken } from '../auth.js'
 import { one, tx } from '../db/index.js';
 import { newId } from '../lib/ids.js';
 import { HttpError, parse, unauthorized } from '../lib/http.js';
-import { rateLimit } from '../lib/rateLimit.js';
+import { clientIp, rateLimit } from '../lib/rateLimit.js';
 
 export const authRoutes = Router();
 
 // Login is limited per IP *and* email, so guessing one account's password is slow
 // without one shared office IP locking everyone out.
-const loginLimit = rateLimit({ windowMs: 60_000, max: 10, key: (req) => `${req.ip}|${String(req.body?.email ?? '').toLowerCase()}` });
+const loginLimit = rateLimit({ windowMs: 60_000, max: 10, key: (req) => `${clientIp(req)}|${String(req.body?.email ?? '').toLowerCase()}` });
 const signupLimit = rateLimit({ windowMs: 60_000, max: 20 });
 
 const credentials = z.object({

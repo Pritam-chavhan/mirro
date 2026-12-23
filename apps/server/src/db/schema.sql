@@ -23,6 +23,14 @@ create table if not exists workspace_members (
   primary key (workspace_id, user_id)
 );
 
+create table if not exists workspace_invites (
+  token        text primary key,
+  workspace_id text not null references workspaces(id) on delete cascade,
+  created_by   text not null references users(id),
+  created_at   timestamptz not null default now(),
+  revoked_at   timestamptz
+);
+
 create table if not exists boards (
   id           text primary key,
   workspace_id text not null references workspaces(id) on delete cascade,

@@ -15,7 +15,7 @@ export const MSG = {
 
 export type BoardEvent =
   | { kind: 'comment'; objectId: string | null; commentId: string }
-  | { kind: 'notification'; userId: string }
+  | { kind: 'notification'; userId: string; reason: 'mention' | 'reply' }
   | { kind: 'ai_job'; jobId: string; status: AiJobStatus; progress: number; message?: string; requestedBy: string }
   | { kind: 'restored'; versionId: string; by: string }
   | { kind: 'role'; role: string };

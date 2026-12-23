@@ -2,11 +2,11 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { canComment, canView } from '@mirro/shared';
 import { requireUser } from '../auth.js';
-import { requireRole, roleOn } from '../access.js';
+import { BOARD_PEOPLE, requireRole, roleOn } from '../access.js';
 import { one, query, tx } from '../db/index.js';
 import { newId } from '../lib/ids.js';
 import { forbidden, notFound, parse } from '../lib/http.js';
-import { peekRoom } from '../sync/room.js';
+import { emitEvent } from '../sync/room.js';
 
 export const commentRoutes = Router();
 commentRoutes.use(requireUser);
@@ -44,11 +44,13 @@ commentRoutes.post('/boards/:boardId/comments', async (req, res) => {
   // Only notify people who can actually open the board. The client sends ids
   // it picked from the member list, but we don't trust that list.
   const mentions: string[] = [];
-  for (const userId of new Set(body.mentions)) {
+  const named = await namedInText(boardId, body.body);
+  for (const userId of new Set([...body.mentions, ...named])) {
     if (userId !== req.user!.id && (await roleOn(boardId, userId))) mentions.push(userId);
   }
 
   const id = newId();
+  const notified = [...mentions];
   await tx(async (c) => {
     await c.query(
       'insert into comments (id, board_id, object_id, parent_id, author_id, body, mentions) values ($1, $2, $3, $4, $5, $6, $7)',
@@ -63,13 +65,15 @@ commentRoutes.post('/boards/:boardId/comments', async (req, res) => {
       const author = root.rows[0]?.author_id;
       if (author && author !== req.user!.id && !mentions.includes(author)) {
         await c.query(`insert into notifications (id, user_id, board_id, comment_id, kind) values ($1, $2, $3, $4, 'reply')`, [newId(), author, boardId, id]);
+        notified.push(author);
       }
     }
   });
 
-  const room = peekRoom(boardId);
-  room?.sendEvent({ kind: 'comment', objectId: body.objectId, commentId: id });
-  for (const userId of mentions) room?.sendEvent({ kind: 'notification', userId }, userId);
+  emitEvent(boardId, { kind: 'comment', objectId: body.objectId, commentId: id });
+  for (const userId of notified) {
+    emitEvent(boardId, { kind: 'notification', userId, reason: mentions.includes(userId) ? 'mention' : 'reply' }, userId);
+  }
 
   res.status(201).json({ id });
 });
@@ -81,9 +85,27 @@ commentRoutes.patch('/boards/:boardId/comments/:id', async (req, res) => {
   if (!c) throw notFound('Comment not found');
   if (c.author_id !== req.user!.id && role !== 'owner' && role !== 'editor') throw forbidden();
   await query('update comments set resolved = $2 where id = $1', [req.params.id, resolved]);
-  peekRoom(req.params.boardId)?.sendEvent({ kind: 'comment', objectId: null, commentId: req.params.id });
+  emitEvent(req.params.boardId, { kind: 'comment', objectId: null, commentId: req.params.id });
   res.json({ ok: true });
 });
+
+/**
+ * "@Asha can you check this" counts as a mention even if the client sent no ids,
+ * e.g. the name was typed by hand or the comment came straight from the API.
+ */
+async function namedInText(boardId: string, text: string) {
+  if (!text.includes('@')) return [];
+  const members = await query<{ id: string; name: string }>(
+    `select u.id, u.name from users u where u.id in (${BOARD_PEOPLE})`,
+    [boardId],
+  );
+  const lower = text.toLowerCase();
+  return members.filter(({ name }) => {
+    const at = lower.indexOf(`@${name.toLowerCase()}`);
+    // the name must end there: "@Ann" is not a mention inside "@Anna"
+    return at >= 0 && !/[\p{L}\p{N}]/u.test(lower[at + 1 + name.length] ?? '');
+  }).map((m) => m.id);
+}
 
 commentRoutes.get('/notifications', async (req, res) => {
   const notifications = await query(
