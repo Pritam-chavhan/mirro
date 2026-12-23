@@ -15,7 +15,8 @@ export const config = {
   evalHooks: env.EVAL_HOOKS === '1',
   redisUrl: env.REDIS_URL,
   geminiKey: env.GEMINI_API_KEY,
-  geminiModel: env.GEMINI_MODEL ?? 'gemini-2.5-flash',
+  /** tried in order until one answers; GEMINI_MODEL (comma-separated) overrides */
+  geminiModels: (env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.5-flash').split(',').map((m) => m.trim()),
   /** run the AI worker inside the server process (handy on single-dyno free hosting) */
   embeddedWorker: env.EMBEDDED_WORKER === '1',
 

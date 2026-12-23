@@ -103,7 +103,7 @@ see the change in the same tick.
 | Redis | Render Key Value, free, pub/sub between the two instances |
 | Postgres | Supabase, through the **session** pooler: `LISTEN/NOTIFY` doesn't work through a transaction pooler |
 | keep-awake | the server pings its own public URL every 10 minutes (Render counts that as traffic), with a GitHub Actions ping as backup, so the free instance never cold-starts during a test |
-| AI | Gemini 2.5 Flash, free tier |
+| AI | Gemini (3.5 Flash-Lite, with 3.1 Flash-Lite and 3.5 Flash as fallbacks), free tier |
 
 ## Things that broke, and what I changed
 
@@ -142,6 +142,11 @@ see the change in the same tick.
   lost their words. It's now a `Y.Text` with minimal-diff updates. The first try at keeping cursors in place
   shifted plain indexes, and two people typing at the end of a note got interleaved letters ("paplanrty"),
   which a browser test caught; cursors are now Yjs relative positions anchored to the character on their left.
+* **The AI was quietly offline.** Checking the live site as an examiner would, the clustering said
+  "(offline grouping)". The worker logs showed Google had retired `gemini-2.5-flash` for new API keys (404), so
+  every request had fallen back to the local heuristics without anyone noticing. The fallback now logs why,
+  and the worker tries a short list of current models (`gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite`,
+  then `gemini-3.5-flash`), remembering whichever works.
 * **Share dialog froze in headless Chrome.** `await navigator.clipboard.writeText()` never resolves when the
   permission prompt can't show. The link list now refreshes first and the clipboard is fire-and-forget.
 * **The AI echo.** Clients applied AI updates and then sent them straight back to the server. Harmless (Yjs

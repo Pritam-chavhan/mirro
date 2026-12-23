@@ -176,6 +176,9 @@ sync server ◄─────────────────────�
 * **One layout, two front doors.** The graph layout lives in `packages/shared/src/layout.ts`. The worker
   feeds it Gemini's nodes and edges; the browser feeds it a parsed Mermaid flowchart
   (`packages/shared/src/mermaid.ts`). Same look, same editable result, and Mermaid needs no network.
+* **Models come and go.** The worker keeps a short list of Gemini models and uses the first that answers,
+  remembering it; a 404/400/403 or a zero free-tier quota moves it to the next one. (Google retired the first
+  model we used for new keys, and the AI silently ran on the fallback until a live check caught it.)
 * **Free tier reality.** Gemini's free tier allows a few requests a minute. The worker runs 2 jobs at a time,
   retries 429s with backoff, and if the model is unavailable it falls back to local heuristics (keyword
   grouping, an `A -> B -> C` parser) and says so in the job message. The feature degrades instead of failing.
