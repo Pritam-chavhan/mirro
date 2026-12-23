@@ -76,7 +76,7 @@ export function LoginPage() {
         <button className="primary big" disabled={busy}>
           {busy ? 'One sec…' : mode === 'guest' ? 'Start a board' : mode === 'login' ? 'Sign in' : 'Create account'}
         </button>
-        {mode === 'guest' && <p className="muted small">Guest boards are kept. Make an account later if you want to sign in from another device.</p>}
+        {mode === 'guest' && <p className="muted small">No sign-up needed. Your boards stay available in this browser. To open them on other devices, create an account instead.</p>}
       </form>
     </div>
   );

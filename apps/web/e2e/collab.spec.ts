@@ -297,3 +297,18 @@ test('removing someone from the board locks their open tab right away', async ({
   await expect(b.locator('.status')).toHaveText(/no longer have access/);
   await expect(b.getByRole('button', { name: 'Sticky note' })).toHaveCount(0);
 });
+
+test('a finished AI diagram moves into view for the person who asked', async ({ browser }) => {
+  const a = await join(browser, 'Asha', { width: 1000, height: 700 });
+  await newBoard(a);
+  await a.getByTitle('AI facilitator').click();
+  await a.getByPlaceholder('Describe a system or flow…').fill('A -> B -> C -> D -> E -> F -> G');
+  await a.getByRole('button', { name: 'Draw it' }).click();
+  await expect(a.locator('.toast')).toContainText('Drew', { timeout: 45_000 });
+  const host = (await a.locator('.canvas-host').boundingBox())!;
+  for (const o of (await objects(a)).filter((x) => x.type !== 'connector' && x.type !== 'frame')) {
+    const [x] = await onScreen(a, (c) => c.text === o.text);
+    expect(x).toBeGreaterThan(host.x);
+    expect(x).toBeLessThan(host.x + host.width);
+  }
+});

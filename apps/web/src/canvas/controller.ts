@@ -296,12 +296,23 @@ export class CanvasController {
     this.onChange();
   }
 
+  /** An AI result can be bigger than the screen or land beside it. Show it to the person who asked. */
+  revealJob(jobId: string) {
+    if (this.drag || this.editingId || this.following !== null) return; // busy, don't move the board under them
+    const b = boundsOf(this.scene.list().filter((o) => o.aiJob === jobId && o.type !== 'connector'));
+    if (!b || contains(this.cam.viewport(this.width, this.height), b)) return;
+    this.fit(b, this.cam.zoom);
+  }
+
   zoomToFit() {
     this.stopFollowing();
     const b = boundsOf(this.scene.list().filter((o) => o.type !== 'connector'));
-    if (!b) return;
+    if (b) this.fit(b, 2);
+  }
+
+  private fit(b: Rect, maxZoom: number) {
     const pad = 80;
-    this.cam.zoom = Math.min(2, Math.max(0.05, Math.min((this.width - pad * 2) / b.w, (this.height - pad * 2) / b.h)));
+    this.cam.zoom = Math.min(maxZoom, Math.max(0.05, Math.min((this.width - pad * 2) / b.w, (this.height - pad * 2) / b.h)));
     this.cam.x = b.x + b.w / 2 - this.width / 2 / this.cam.zoom;
     this.cam.y = b.y + b.h / 2 - this.height / 2 / this.cam.zoom;
     this.invalidate();

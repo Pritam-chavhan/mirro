@@ -3,7 +3,7 @@ import { keyBetween, objectsOf } from '@mirro/shared';
 import { layoutGraph, parseArrows } from '../src/ai/diagram.js';
 import { keywordClusters, repairThemes } from '../src/ai/cluster.js';
 import { summaryObjects } from '../src/ai/summary.js';
-import { api, evalSession, TestClient, waitFor } from './helpers.js';
+import { api, evalSession, sleep, TestClient, waitFor } from './helpers.js';
 
 describe('pure pieces', () => {
   it('keyBetween always lands strictly between its neighbours', () => {
@@ -108,5 +108,27 @@ describe('AI facilitator end to end', () => {
     await c.connect();
     await waitFor(() => [...objectsOf(c.doc).values()].filter((m) => m.get('type') === 'connector').length >= 2, 60_000);
     c.disconnect();
+  }, 90_000);
+});
+
+// needs a real model, so it only runs against a server that has a Gemini key (the live one)
+describe.runIf(process.env.MIRRO_URL)('design review', () => {
+  it('leaves comments on the shapes, and reverting takes them away again', async () => {
+    const s = await evalSession();
+    const url = `/api/boards/${s.board_id}`;
+    for (const [i, text] of ['Client', 'API', 'Postgres'].entries()) {
+      await api('POST', `${url}/objects`, s.editor_token, { type: 'rect', x: i * 300, y: 0, text });
+    }
+    const { data } = await api('POST', `${url}/ai`, s.editor_token, { kind: 'critique' });
+    let status = '';
+    for (let i = 0; i < 200 && status !== 'done' && status !== 'failed'; i++) {
+      await sleep(250);
+      status = (await api('GET', `${url}/ai/jobs`, s.editor_token)).data.jobs.find((j: any) => j.id === data.id).status;
+    }
+    expect(status).toBe('done');
+    const comments = async () => (await api('GET', `${url}/comments`, s.viewer_token)).data.comments.length;
+    expect(await comments()).toBeGreaterThan(0);
+    expect((await api('POST', `${url}/ai/jobs/${data.id}/revert`, s.owner_token)).status).toBe(200);
+    expect(await comments()).toBe(0);
   }, 90_000);
 });

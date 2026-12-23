@@ -84,6 +84,14 @@ aiRoutes.post('/boards/:boardId/ai/jobs/:jobId/revert', async (req, res) => {
 
   const room = await getRoom(boardId);
   room.transactAi({ kind: 'ai', jobId, requestedBy: req.user!.id }, (doc) => applyInverse(doc, job.inverse!));
+  if (job.inverse.commentIds?.length) {
+    // a comment someone has replied to is a conversation now, so it stays
+    await query(
+      `delete from comments c where c.id = any($1) and not exists (select 1 from comments r where r.parent_id = c.id)`,
+      [job.inverse.commentIds],
+    );
+    room.sendEvent({ kind: 'comment', objectId: null, commentId: '' });
+  }
   await notify('ai_progress', jobId);
   res.json({ ok: true });
 });
@@ -138,6 +146,8 @@ interface Inverse {
   restore: { id: string; fields: Record<string, unknown> }[];
   /** objects the job removed, put back as they were on revert (missing on old jobs) */
   recreate?: BoardObject[];
+  /** review comments the job left */
+  commentIds?: string[];
 }
 
 /**
@@ -206,9 +216,12 @@ async function applyReadyJob(jobId: string) {
         inverse = applyPlan(doc, jobId, job.plan);
       });
     }
+    inverse.commentIds = [];
     for (const c of job.plan.comments) {
+      const id = newId();
+      inverse.commentIds.push(id);
       await query('insert into comments (id, board_id, object_id, author_id, body) values ($1, $2, $3, $4, $5)', [
-        newId(), job.board_id, c.objectId, 'mirro-ai', c.body,
+        id, job.board_id, c.objectId, 'mirro-ai', c.body,
       ]);
     }
     if (job.plan.comments.length) room.sendEvent({ kind: 'comment', objectId: null, commentId: '' });

@@ -157,6 +157,8 @@ see the change in the same tick.
   double-click. There is now a test for each way of adding text.
 * **A crashed server slowed its boards down for good.** Its id stayed in the Redis list of who holds a board, so
   every later load waited 3 s for an answer that couldn't come. Instances now renew a key that expires.
+* **"Undo" on an AI design review did nothing.** The job's inverse covered board objects but not the comments it
+  had left. It now records those too (a comment someone replied to is kept).
 * **Clicking a template too early did nothing.** The dashboard ignored the click until the workspace list had
   loaded. A browser test that clicks faster than a person found it.
 * **Share dialog froze in headless Chrome.** `await navigator.clipboard.writeText()` never resolves when the

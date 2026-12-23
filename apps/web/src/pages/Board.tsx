@@ -109,13 +109,14 @@ function BoardView({ info, provider, scene }: { info: BoardInfo; provider: Board
     if (e.kind === 'restored') toast(`${e.by} restored an earlier version`);
     if (e.kind === 'comment') comments.refresh();
     if (e.kind === 'ai_job' && e.requestedBy === user.id && e.status === 'done') {
+      ctl?.revealJob(e.jobId);
       toast(e.message ?? 'The facilitator finished', {
         // by job, not Ctrl+Z: if I've kept working since, my last edit isn't the AI's
         label: 'Undo', run: () => void api('POST', `/boards/${info.id}/ai/jobs/${e.jobId}/revert`).catch((err) => toast(err.message)),
       });
     }
     if (e.kind === 'ai_job' && e.requestedBy === user.id && e.status === 'failed') toast(e.message ?? 'The AI job failed');
-  }), [provider, comments, user.id, info.id]);
+  }), [provider, comments, user.id, info.id, ctl]);
 
   const clusterSelection = useCallback(async () => {
     if (!ctl) return;
