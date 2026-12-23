@@ -319,7 +319,7 @@ test('a new person gets the film, a practice board and a tour of every button', 
   const a = await join(browser, 'Asha', undefined, true);
   // a feature tile plays its part of the film
   await a.getByRole('button', { name: /Ask the AI/ }).click();
-  await expect.poll(() => a.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 20_000 }).toBeGreaterThan(67);
+  await expect.poll(() => a.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 20_000 }).toBeGreaterThan(58);
 
   await a.getByRole('button', { name: 'Show me around' }).click();
   await expect(a.locator('.status')).toHaveText(/Live/);

@@ -116,6 +116,8 @@ export class CanvasController {
     this.canvas.style.width = `${width}px`;
     this.canvas.style.height = `${height}px`;
     this.invalidate();
+    // resizing wipes the canvas to black; paint now, or that shows for a frame each time a panel opens
+    this.paint();
   }
 
   invalidate() {
@@ -124,6 +126,10 @@ export class CanvasController {
 
   private loop = () => {
     this.raf = requestAnimationFrame(this.loop);
+    this.paint();
+  };
+
+  private paint() {
     if (!this.dirty || !this.width) return;
     this.dirty = false;
     // drop selected ids that someone else deleted
@@ -141,7 +147,7 @@ export class CanvasController {
     this.drawCursors();
     this.saveCamera();
     this.broadcastViewport();
-  };
+  }
 
   /**
    * While voting is open you only see your own dots, so people vote for what they
@@ -217,9 +223,18 @@ export class CanvasController {
     if (!v || !this.width) return;
     // fit their whole view into ours, centred, even if our window is a different shape
     const zoom = Math.min(this.width / v.w, this.height / v.h);
-    this.cam.zoom = zoom;
-    this.cam.x = v.x + v.w / 2 - this.width / 2 / zoom;
-    this.cam.y = v.y + v.h / 2 - this.height / 2 / zoom;
+    const cx = v.x + v.w / 2;
+    const cy = v.y + v.h / 2;
+    // Their view arrives about ten times a second. Glide towards it so it doesn't look like a slideshow.
+    const nowX = this.cam.x + this.width / 2 / this.cam.zoom;
+    const nowY = this.cam.y + this.height / 2 / this.cam.zoom;
+    const off = Math.max(Math.abs(cx - nowX) * zoom, Math.abs(cy - nowY) * zoom, Math.abs(zoom / this.cam.zoom - 1) * this.width);
+    if (off < 0.01) return; // already there, nothing to draw
+    const k = off < 0.5 ? 1 : 0.25;
+    this.cam.zoom += (zoom - this.cam.zoom) * k;
+    this.cam.x = nowX + (cx - nowX) * k - this.width / 2 / this.cam.zoom;
+    this.cam.y = nowY + (cy - nowY) * k - this.height / 2 / this.cam.zoom;
+    this.onChange(); // the zoom percentage in the corner is React's
     this.invalidate();
   }
 
@@ -314,9 +329,14 @@ export class CanvasController {
     if (this.width < 50 || this.height < 50) return; // hidden right now; fitting to nothing would zoom out to a speck
     // fixed margins would eat half of a phone, or of a small window with a panel open
     const pad = Math.min(80, Math.min(this.width, this.height) * 0.08);
-    this.cam.zoom = Math.min(maxZoom, Math.max(0.05, Math.min((this.width - pad * 2) / b.w, (this.height - pad * 2) / b.h)));
-    this.cam.x = b.x + b.w / 2 - this.width / 2 / this.cam.zoom;
-    this.cam.y = b.y + b.h / 2 - this.height / 2 / this.cam.zoom;
+    // keep clear of the toolbar on the left (on phones it's at the bottom) and the strip on top
+    const left = this.width > 640 ? 60 : 0;
+    const top = this.height > 500 ? 36 : 0;
+    const w = this.width - left - pad * 2;
+    const h = this.height - top - pad * 2;
+    this.cam.zoom = Math.min(maxZoom, Math.max(0.05, Math.min(w / b.w, h / b.h)));
+    this.cam.x = b.x + b.w / 2 - (left + this.width) / 2 / this.cam.zoom;
+    this.cam.y = b.y + b.h / 2 - (top + this.height) / 2 / this.cam.zoom;
     this.invalidate();
     this.onChange();
   }

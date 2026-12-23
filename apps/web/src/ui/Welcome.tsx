@@ -3,15 +3,15 @@ import { Icon, type IconName } from './Icon';
 import { IntroVideo, VIDEO_LENGTH, type VideoHandle } from './IntroVideo';
 
 const FEATURES: { icon: IconName; title: string; text: string; at: number }[] = [
-  { icon: 'cursor', title: 'Work together', text: 'See every cursor live. Two people can even type in one note.', at: 25.2 },
-  { icon: 'rect', title: 'Draw anything', text: 'Notes, shapes, text, frames, and arrows that stay attached.', at: 41.8 },
-  { icon: 'sparkle', title: 'Ask the AI', text: 'Notes into themes, words into diagrams, boards into action items.', at: 67.4 },
-  { icon: 'mic', title: 'Talk or paste', text: 'Say it and it becomes a note. Paste Mermaid and get shapes.', at: 95.3 },
-  { icon: 'timer', title: 'Run the meeting', text: 'Shared timer, secret dot votes, and Present.', at: 109.6 },
-  { icon: 'wifiOff', title: 'Keep going offline', text: 'Edits wait on your device and merge when you’re back.', at: 133.2 },
-  { icon: 'history', title: 'Go back in time', text: 'Restore any version. Even a restore can be undone.', at: 143.3 },
-  { icon: 'comment', title: 'Comment and mention', text: 'Pin a comment to anything and @mention a teammate.', at: 150.5 },
-  { icon: 'link', title: 'Share and export', text: 'Links for editors, commenters and viewers. PNG, SVG, PDF.', at: 158.8 },
+  { icon: 'cursor', title: 'Work together', text: 'See every cursor live. Two people can even type in one note.', at: 26.6 },
+  { icon: 'rect', title: 'Draw anything', text: 'Notes, shapes, text, frames, and arrows that stay attached.', at: 40.4 },
+  { icon: 'sparkle', title: 'Ask the AI', text: 'Notes into themes, words into diagrams, boards into action items.', at: 58.1 },
+  { icon: 'mic', title: 'Talk or paste', text: 'Say it and it becomes a note. Paste Mermaid and get shapes.', at: 84.6 },
+  { icon: 'timer', title: 'Run the meeting', text: 'Shared timer, secret dot votes, and Present.', at: 94.9 },
+  { icon: 'wifiOff', title: 'Keep going offline', text: 'Edits wait on your device and merge when you’re back.', at: 113.3 },
+  { icon: 'history', title: 'Go back in time', text: 'Restore any version. Even a restore can be undone.', at: 120.8 },
+  { icon: 'comment', title: 'Comment and mention', text: 'Pin a comment to anything and @mention a teammate.', at: 127.4 },
+  { icon: 'link', title: 'Share and export', text: 'Links for editors, commenters and viewers. PNG, SVG, PDF.', at: 133.5 },
 ];
 
 /** First thing a new person sees on the home page. Part of the page, not a pop-up, so it never blocks anyone. */

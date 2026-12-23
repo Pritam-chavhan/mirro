@@ -4,11 +4,11 @@ A realtime collaborative whiteboard with an AI facilitator. Many people edit one
 offline edits merge when you come back, and a facilitator groups sticky notes into themes, turns a sentence
 into an editable diagram, and summarises the board into action items.
 
-[![Watch the film: every feature in 3:39](docs/film.jpg)](https://mirro-board.vercel.app/watch)
+[![Watch the film: every feature in 2:59](docs/film.jpg)](https://mirro-board.vercel.app/watch)
 
-**[Watch the film](https://mirro-board.vercel.app/watch)** (3:39, with chapters; the file is in this repo at
-[`apps/web/public/video/mirro-tour.mp4`](apps/web/public/video/mirro-tour.mp4)). The AI scenes were recorded on a
-local copy that uses the offline fallback, as the captions say; the live site uses Gemini.
+**[Watch the film](https://mirro-board.vercel.app/watch)** (2:59, with chapters; the file is in this repo at
+[`apps/web/public/video/mirro-tour.mp4`](apps/web/public/video/mirro-tour.mp4)). The AI answers in it are
+real Gemini answers from the live site, replayed so the recording could be timed, as the captions say.
 
 **Live:** https://mirro-board.vercel.app · **API:** https://mirro-server-6qcr.onrender.com/health
 
