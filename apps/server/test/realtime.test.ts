@@ -132,7 +132,12 @@ describe('performance', () => {
         putObject(writer.doc, { id: `o${i}`, type: i % 3 ? 'sticky' : 'rect', x: (i % 50) * 200, y: Math.floor(i / 50) * 150, w: 180, h: 120, text: `note ${i} lorem ipsum`, z: 'i' });
       }
     });
-    await sleep(800);
+    // wait until the server has it, the way a real test would (create, then open browsers)
+    await waitFor(() => objectsOf(writer.doc).size === 2000);
+    for (let i = 0; i < 40; i++) {
+      if ((await api('GET', `/api/boards/${s.board_id}/objects`, s.owner_token)).data.objects.length === 2000) break;
+      await sleep(250);
+    }
     writer.disconnect();
 
     const start = performance.now();

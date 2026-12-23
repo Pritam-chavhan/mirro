@@ -58,6 +58,20 @@ class Bus {
     await this.sub.unsubscribe(channel);
   }
 
+  // Which instances currently hold a board in memory. A loading instance only waits
+  // for a catch-up when someone actually has the board; otherwise it serves at once.
+  async addHolder(boardId: string) {
+    await this.pub?.sadd(`mirro:holders:${boardId}`, instanceId).catch(() => {});
+  }
+  async removeHolder(boardId: string) {
+    await this.pub?.srem(`mirro:holders:${boardId}`, instanceId).catch(() => {});
+  }
+  async otherHolders(boardId: string): Promise<string[]> {
+    if (!this.pub) return [];
+    const all = await this.pub.smembers(`mirro:holders:${boardId}`).catch(() => [] as string[]);
+    return all.filter((id) => id !== instanceId);
+  }
+
   publish(boardId: string, msg: BusMessage) {
     this.pub?.publish(`mirro:board:${boardId}`, JSON.stringify({ from: instanceId, msg })).catch((err) => {
       console.error('bus publish failed', err.message);

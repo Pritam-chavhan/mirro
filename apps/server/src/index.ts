@@ -70,7 +70,7 @@ for (const sig of ['SIGTERM', 'SIGINT'] as const) {
   process.on(sig, async () => {
     console.log(`${sig}: flushing rooms`);
     server.close();
-    await closeAllRooms();
+    await closeAllRooms(); // also takes this instance off every board's holder list
     process.exit(0);
   });
 }

@@ -277,15 +277,21 @@ export function getRoom(boardId: string): Promise<Room> {
       await bus.subscribe(boardId, (msg) => room.fromBus(msg));
       if (bus.enabled) {
         // Another instance may hold this board with edits it hasn't flushed to Postgres
-        // yet. Ask for them and wait for the first answer (or 250 ms if nobody has the
-        // board open), so the first client here never sees a slightly old board.
-        const answered = new Promise<void>((resolve) => {
-          room.caughtUp = resolve;
-          setTimeout(resolve, 250);
-        });
-        bus.publish(boardId, { t: 'hello', stateVector: toB64(Y.encodeStateVector(doc)), from: instanceId });
-        await answered;
-        room.caughtUp = null;
+        // yet. If one does, ask it for them and wait for the answer before serving the
+        // board, so the first client here never sees an old (or empty) board. On a tiny
+        // free-tier CPU that answer can take a while after a big write, hence 3 s; the
+        // wait only happens when another instance really has the board open.
+        const others = await bus.otherHolders(boardId);
+        if (others.length) {
+          const answered = new Promise<void>((resolve) => {
+            room.caughtUp = resolve;
+            setTimeout(resolve, 3000);
+          });
+          bus.publish(boardId, { t: 'hello', stateVector: toB64(Y.encodeStateVector(doc)), from: instanceId });
+          await answered;
+          room.caughtUp = null;
+        }
+        await bus.addHolder(boardId);
       }
       // only now is it visible to other callers (they've been waiting on `loading`)
       rooms.set(boardId, room);
@@ -307,6 +313,7 @@ export function scheduleIdle(room: Room) {
     if (room.conns.size) return;
     rooms.delete(room.boardId);
     const done = (async () => {
+      await bus.removeHolder(room.boardId);
       await bus.unsubscribe(room.boardId);
       await room.close();
     })().finally(() => closing.delete(room.boardId));
@@ -316,6 +323,9 @@ export function scheduleIdle(room: Room) {
 }
 
 export async function closeAllRooms() {
-  await Promise.all([...rooms.values()].map((r) => r.close()));
+  await Promise.all([...rooms.values()].map(async (r) => {
+    await bus.removeHolder(r.boardId);
+    await r.close();
+  }));
   rooms.clear();
 }
