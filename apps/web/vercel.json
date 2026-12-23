@@ -1,5 +1,4 @@
 {
-  "$comment": "The web app is the public live link, so the API must answer on it too: /api and /health are proxied to the Render server. Websockets can't go through a Vercel rewrite, so the browser connects to Render directly (VITE_API_URL).",
   "rewrites": [
     { "source": "/api/:path*", "destination": "https://mirro-server-6qcr.onrender.com/api/:path*" },
     { "source": "/health", "destination": "https://mirro-server-6qcr.onrender.com/health" },
