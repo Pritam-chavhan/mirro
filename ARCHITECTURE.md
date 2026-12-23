@@ -184,14 +184,20 @@ sync server ◄─────────────────────�
 ```
 
 * Production runs **two separate server processes** (own memory, own rooms, own sockets) behind a tiny
-  balancer in `launch.ts`. Websockets are spread round-robin, so two people on one board are usually on
-  different instances and only Redis keeps them in sync. `/health` shows which instance answered.
+  balancer in `launch.ts`. Each board has a home instance (hash of its id) and its REST calls and websockets
+  go there, so boards are spread across instances and each stays warm on one. `/health` alternates between
+  instances, and `?instance=N` pins a connection to a specific one.
+* Any client can still be on any instance (a real load balancer may not route by board, an instance may
+  restart and its clients reconnect elsewhere), so Redis keeps them in sync regardless. The test suite pins
+  one client to each instance, in CI and against the live deployment, and checks they converge.
+* Why not spread one board's websockets round-robin? That was the first version. It worked, but on the free
+  tier's tiny CPU every board had to be loaded and kept by both instances, and a 2,000-object board took
+  2.7 s to open instead of 0.6 s, breaking the 2-second requirement.
 * Each room subscribes to `mirro:board:<id>`. Updates, awareness, events and role changes are published with
   the instance id and applied by the other instance. Only the instance that produced an update writes it to
   Postgres; the other just applies and relays it.
-* **REST goes to the board's home instance** (hash of the board id). Without that, "POST an object, PATCH it"
-  could land on two instances a few ms apart and the PATCH would 404 before Redis relayed the create. The test
-  suite caught exactly this. Websockets don't need it: they converge whichever instance they're on.
+* **Why REST must be routed by board:** without it, "POST an object, then PATCH it" could land on two
+  instances a few ms apart and the PATCH would 404 before Redis relayed the create. The test suite caught it.
 * **Catch-up on load.** Instances record which boards they hold in a Redis set. When an instance opens a
   board another instance holds, it reads Postgres, then publishes a `hello` with its state vector and waits
   for the holder's `catchup` reply with anything not yet flushed, before serving the board. If nobody else

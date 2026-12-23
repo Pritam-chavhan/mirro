@@ -12,6 +12,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       MIRRO_URL: https://mirro-server-6qcr.onrender.com
+      # pin test clients to each of the two live instances to prove they sync over Redis
+      MIRRO_PIN: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

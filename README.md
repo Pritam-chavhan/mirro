@@ -126,7 +126,10 @@ see the change in the same tick.
   loading now waits for a catch-up from peers; (3) compacting from the in-memory doc could delete an update
   the other instance had saved but not yet relayed, so compaction now reads only the database; (4) three
   processes with default pools would open ~33 Postgres connections against the free pooler's ~15, so pools
-  are sized per process.
+  are sized per process. Then a fifth, found by timing the live site: with one board's websockets spread over
+  both instances, each instance had to load every board, and a 2,000-object board took 2.7 s to open on the
+  free tier's small CPU. Boards now have a home instance (by id) for REST and websockets: 0.6 s again, and the
+  tests pin clients to each instance to keep proving the Redis path, including against the live site.
 * **Share dialog froze in headless Chrome.** `await navigator.clipboard.writeText()` never resolves when the
   permission prompt can't show. The link list now refreshes first and the clipboard is fire-and-forget.
 * **The AI echo.** Clients applied AI updates and then sent them straight back to the server. Harmless (Yjs

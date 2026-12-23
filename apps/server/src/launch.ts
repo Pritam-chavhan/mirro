@@ -61,15 +61,25 @@ function startBalancer(targets: number[]) {
   const pick = () => targets[next++ % targets.length];
 
   /**
-   * REST calls about a board always go to that board's "home" instance. Otherwise
-   * "POST an object, then PATCH it" could hit two instances a few ms apart, and the
-   * PATCH would arrive before Redis had relayed the create: a 404 for an object that
-   * exists. (The test suite caught exactly that.) Live websockets are still spread
-   * round-robin, so people on one board are on different instances and Redis
-   * carries their edits, cursors and events between them.
+   * Each board has a home instance (hash of its id), and both REST calls and live
+   * websockets for that board go there by default.
+   *
+   * History: websockets were first spread round-robin, so two people on a board
+   * sat on different instances and Redis carried everything between them. It
+   * worked (CI still tests that path), but on the free tier's tiny CPU every board
+   * then had to be loaded and kept by *both* instances, and a 2,000-object board
+   * took 2.7 s to open instead of 0.6 s. Routing by board is how this is usually
+   * scaled anyway: boards are spread across instances, each stays warm on one.
+   *
+   * Redis still matters: a client can land on any instance (`?instance=N` pins one,
+   * which the tests use to prove cross-instance sync on the live deployment), and a
+   * real load balancer may not route by board at all.
    */
-  const home = (url: string | undefined) => {
-    const id = url?.match(/^\/api\/boards\/([a-z0-9]+)/)?.[1];
+  const route = (url: string | undefined) => {
+    const u = new URL(url ?? '/', 'http://x');
+    const pinned = Number(u.searchParams.get('instance'));
+    if (pinned >= 1 && pinned <= targets.length) return targets[pinned - 1];
+    const id = u.pathname.match(/^\/(?:api\/boards|sync)\/([a-z0-9]+)/)?.[1];
     if (!id) return pick();
     let h = 0;
     for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
@@ -78,7 +88,7 @@ function startBalancer(targets: number[]) {
 
   const server = http.createServer((req, res) => {
     const upstream = http.request(
-      { host: '127.0.0.1', port: home(req.url), path: req.url, method: req.method, headers: req.headers },
+      { host: '127.0.0.1', port: route(req.url), path: req.url, method: req.method, headers: req.headers },
       (up) => {
         res.writeHead(up.statusCode ?? 502, up.headers);
         up.pipe(res);
@@ -92,9 +102,9 @@ function startBalancer(targets: number[]) {
     req.pipe(upstream);
   });
 
-  // Websockets: replay the upgrade request to an instance, then just pipe bytes both ways.
+  // Websockets: replay the upgrade request to the instance, then just pipe bytes both ways.
   server.on('upgrade', (req, socket, head) => {
-    const upstream = net.connect(pick(), '127.0.0.1', () => {
+    const upstream = net.connect(route(req.url), '127.0.0.1', () => {
       const lines = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
       for (let i = 0; i < req.rawHeaders.length; i += 2) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
       upstream.write(lines.join('\r\n') + '\r\n\r\n');
