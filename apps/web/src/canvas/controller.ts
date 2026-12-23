@@ -55,6 +55,9 @@ export class CanvasController {
   private marquee: Rect | null = null;
   private guides: Overlay['guides'] = [];
   private connectorDraft: Overlay['connectorDraft'] = null;
+  /** fingers currently on the canvas, in screen pixels; two of them pan and zoom */
+  private touches = new Map<number, Point>();
+  private pinching = false;
   private lastCursorSent = 0;
   private clipboard: BoardObject[] = [];
   private unsub: (() => void)[] = [];
@@ -92,6 +95,7 @@ export class CanvasController {
     canvas.addEventListener('mousedown', this.onMouseDown);
     canvas.addEventListener('pointermove', this.onPointerMove);
     canvas.addEventListener('pointerup', this.onPointerUp);
+    canvas.addEventListener('pointercancel', this.onPointerUp);
     canvas.addEventListener('pointerleave', this.onPointerLeave);
     canvas.addEventListener('dblclick', this.onDoubleClick);
     canvas.addEventListener('wheel', this.onWheel, { passive: false });
@@ -269,9 +273,20 @@ export class CanvasController {
   }
   private restoreCamera() {
     const raw = localStorage.getItem(this.cameraKey());
+    this.firstVisit = !raw;
     if (!raw) return;
     const c = JSON.parse(raw);
     Object.assign(this.cam, c);
+  }
+
+  /** Someone opening a board for the first time should see what's on it, not an empty corner. */
+  private firstVisit = false;
+  showBoardOnFirstVisit() {
+    if (!this.firstVisit || !this.width || this.drag || this.editingId || this.following !== null) return;
+    this.firstVisit = false;
+    if (!this.scene.list().length) return;
+    this.zoomToFit();
+    if (this.cam.zoom > 1) this.zoomBy(1 / this.cam.zoom);
   }
 
   zoomBy(factor: number) {
@@ -369,8 +384,52 @@ export class CanvasController {
    */
   private onMouseDown = (e: MouseEvent) => e.preventDefault();
 
+  /**
+   * Two fingers pan and zoom together: the board point between the fingers stays
+   * between them, and the zoom follows how far apart they are.
+   */
+  private pinch(e: PointerEvent) {
+    const before = [...this.touches.values()];
+    const r = this.canvas.getBoundingClientRect();
+    this.touches.set(e.pointerId, { x: e.clientX - r.left, y: e.clientY - r.top });
+    const after = [...this.touches.values()];
+    const mid = ([a, b]: Point[]) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    const gap = ([a, b]: Point[]) => Math.hypot(a.x - b.x, a.y - b.y) || 1;
+    const m0 = mid(before), m1 = mid(after);
+    this.stopFollowing();
+    this.cam.x -= (m1.x - m0.x) / this.cam.zoom;
+    this.cam.y -= (m1.y - m0.y) / this.cam.zoom;
+    this.cam.zoomAt(m1.x, m1.y, gap(after) / gap(before));
+    this.invalidate();
+    this.onChange();
+  }
+
+  /** The first finger of a pinch already started something (a marquee, a move, a new shape). Take it back. */
+  private cancelDrag() {
+    const d = this.drag;
+    this.drag = null;
+    this.marquee = null;
+    this.guides = [];
+    this.connectorDraft = null;
+    if (!d) return;
+    this.provider.edit(() => {
+      if (d.kind === 'create') objectsOf(this.provider.doc).delete(d.id);
+      if (d.kind === 'move' && d.moved) for (const [id, o] of d.origin) patchObject(this.provider.doc, id, { x: o.x, y: o.y });
+      if (d.kind === 'resize') for (const [id, o] of d.origin) patchObject(this.provider.doc, id, o);
+    });
+    this.provider.undo.stopCapturing();
+  }
+
   private onPointerDown = (e: PointerEvent) => {
     this.canvas.setPointerCapture(e.pointerId);
+    if (e.pointerType === 'touch') {
+      const r = this.canvas.getBoundingClientRect();
+      this.touches.set(e.pointerId, { x: e.clientX - r.left, y: e.clientY - r.top });
+      if (this.touches.size > 1) {
+        this.pinching = true;
+        return this.cancelDrag();
+      }
+    }
     (document.activeElement as HTMLElement | null)?.blur(); // saves an open editor or the board title
     this.onEditRequest(''); // commits any open text editor
     const p = this.point(e);
@@ -514,6 +573,10 @@ export class CanvasController {
   }
 
   private onPointerMove = (e: PointerEvent) => {
+    if (this.pinching) {
+      if (this.touches.size === 2 && this.touches.has(e.pointerId)) this.pinch(e);
+      return;
+    }
     const p = this.point(e);
     const now = performance.now();
     if (now - this.lastCursorSent > 40) {
@@ -591,6 +654,12 @@ export class CanvasController {
   };
 
   private onPointerUp = (e: PointerEvent) => {
+    this.touches.delete(e.pointerId);
+    if (this.pinching) {
+      // stay in pinch mode until every finger is up, so the last one doesn't start drawing
+      if (this.touches.size === 0) this.pinching = false;
+      return;
+    }
     const d = this.drag;
     this.drag = null;
     this.marquee = null;
@@ -863,6 +932,7 @@ export class CanvasController {
     this.canvas.removeEventListener('mousedown', this.onMouseDown);
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
+    this.canvas.removeEventListener('pointercancel', this.onPointerUp);
     this.canvas.removeEventListener('pointerleave', this.onPointerLeave);
     this.canvas.removeEventListener('dblclick', this.onDoubleClick);
     this.canvas.removeEventListener('wheel', this.onWheel);

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { canComment, canEdit, canManage, type BoardEvent, type Role } from '@mirro/shared';
-import { api, session } from '../lib/api';
+import { api, ApiError, session } from '../lib/api';
 import { BoardProvider } from '../sync/provider';
 import { Scene } from '../canvas/scene';
 import { CanvasController } from '../canvas/controller';
@@ -37,13 +37,22 @@ export function BoardPage() {
   const scene = useMemo(() => new Scene(provider.doc), [provider]);
   useEffect(() => () => { scene.destroy(); provider.destroy(); }, [provider, scene]);
 
+  const infoKey = `mirro.board.${boardId}.${user.id}`;
   useEffect(() => {
     setInfo(null);
     api<{ board: BoardInfo }>('GET', `/boards/${boardId}`)
-      .then((r) => setInfo(r.board))
+      .then((r) => {
+        setInfo(r.board);
+        localStorage.setItem(infoKey, JSON.stringify(r.board));
+      })
       .catch((e) => {
+        // No network isn't "no access". If we've opened this board before, open the copy
+        // saved in IndexedDB; edits made now are merged when the connection returns.
+        const saved = localStorage.getItem(infoKey);
+        if (!(e instanceof ApiError && e.status < 500) && saved) return setInfo(JSON.parse(saved));
+        localStorage.removeItem(infoKey);
         provider.destroy();
-        setError(e.message);
+        setError(e instanceof ApiError ? e.message : "Can't reach the server, and this board isn't saved on this device yet.");
       });
   }, [boardId, provider]);
 
@@ -82,6 +91,7 @@ function BoardView({ info, provider, scene }: { info: BoardInfo; provider: Board
   }, [provider, scene, user.id, user.name]);
 
   useEffect(() => provider.subscribe(rerender), [provider]);
+  useEffect(() => { if (provider.synced) ctl?.showBoardOnFirstVisit(); }, [ctl, provider.synced]);
   useEffect(() => {
     if (ctl) {
       ctl.readOnly = !canEdit(role);
@@ -97,10 +107,13 @@ function BoardView({ info, provider, scene }: { info: BoardInfo; provider: Board
     if (e.kind === 'restored') toast(`${e.by} restored an earlier version`);
     if (e.kind === 'comment') comments.refresh();
     if (e.kind === 'ai_job' && e.requestedBy === user.id && e.status === 'done') {
-      toast(e.message ?? 'The facilitator finished', { label: 'Undo', run: () => provider.undo.undo() });
+      toast(e.message ?? 'The facilitator finished', {
+        // by job, not Ctrl+Z: if I've kept working since, my last edit isn't the AI's
+        label: 'Undo', run: () => void api('POST', `/boards/${info.id}/ai/jobs/${e.jobId}/revert`).catch((err) => toast(err.message)),
+      });
     }
     if (e.kind === 'ai_job' && e.requestedBy === user.id && e.status === 'failed') toast(e.message ?? 'The AI job failed');
-  }), [provider, comments, user.id]);
+  }), [provider, comments, user.id, info.id]);
 
   const clusterSelection = useCallback(async () => {
     if (!ctl) return;

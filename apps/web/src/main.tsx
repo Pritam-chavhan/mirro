@@ -8,7 +8,7 @@ import { session } from './lib/api';
 import { LoginPage } from './pages/Login';
 import { DashboardPage } from './pages/Dashboard';
 import { BoardPage } from './pages/Board';
-import { JoinPage } from './pages/Join';
+import { InvitePage, JoinPage } from './pages/Join';
 
 function RequireAuth({ children }: { children: ReactElement }) {
   const location = useLocation();
@@ -37,6 +37,21 @@ async function adoptTokenFromUrl() {
   }
 }
 
+// Keeps the app itself (not board data) available offline, so a board can be reopened
+// with no connection at all. See public/sw.js.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('/sw.js')
+      .then(() => navigator.serviceWorker.ready)
+      .then((reg) => {
+        // files loaded before the worker existed (the very first visit) aren't cached yet
+        const loaded = performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.startsWith(`${location.origin}/assets/`));
+        reg.active?.postMessage({ type: 'cache', urls: ['/', ...loaded] });
+      })
+      .catch(() => {});
+  });
+}
+
 await adoptTokenFromUrl();
 
 createRoot(document.getElementById('root')!).render(
@@ -49,6 +64,7 @@ createRoot(document.getElementById('root')!).render(
       <Route path="/boards/:boardId" element={<RequireAuth><BoardPage /></RequireAuth>} />
       <Route path="/board/:boardId" element={<RequireAuth><BoardPage /></RequireAuth>} />
       <Route path="/join/:token" element={<RequireAuth><JoinPage /></RequireAuth>} />
+      <Route path="/invite/:token" element={<RequireAuth><InvitePage /></RequireAuth>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   </BrowserRouter>,

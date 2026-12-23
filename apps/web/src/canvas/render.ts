@@ -275,6 +275,14 @@ function text(
   ctx.textAlign = 'left';
 }
 
+/** Text of an object broken into the same lines the canvas shows. For the SVG exporter. */
+export function linesOf(ctx: CanvasRenderingContext2D, o: BoardObject, size: number, pad: number, weight: number, font = FONT) {
+  ctx.font = `${weight} ${size}px ${font}`;
+  const lines = wrap(ctx, o.text, o.w - pad * 2, `${o.id}|${size}|${o.w}|${o.text}`);
+  if (o.type === 'text') return lines;
+  return lines.slice(0, Math.max(1, Math.floor((o.h - pad * 2) / (size * 1.3))));
+}
+
 function wrap(ctx: CanvasRenderingContext2D, value: string, maxW: number, key: string) {
   const hit = wrapCache.get(key);
   if (hit) return hit;

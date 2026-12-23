@@ -46,7 +46,9 @@ export class BoardProvider {
       trackedOrigins: new Set([LOCAL, MY_AI]),
       captureTimeout: 400,
     });
-    this.local = new IndexeddbPersistence(`mirro:${boardId}`, this.doc);
+    // One local copy per person: on a shared computer, the next person to sign in must
+    // not inherit (or upload) someone else's unsynced edits.
+    this.local = new IndexeddbPersistence(`mirro:${boardId}:${userId}`, this.doc);
 
     this.doc.on('update', (update: Uint8Array, origin: unknown) => {
       // remote and AI updates came from the server, no need to echo them back
@@ -84,15 +86,24 @@ export class BoardProvider {
       }
     };
     ws.onmessage = (ev) => this.receive(new Uint8Array(ev.data as ArrayBuffer));
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       if (this.ws !== ws) return;
       this.ws = null;
+      if (ev.code === 4403) return this.accessGone();
       // everyone else's cursor is stale now; they'll come back with the next sync
       const others = [...this.awareness.getStates().keys()].filter((id) => id !== this.doc.clientID);
       awarenessProtocol.removeAwarenessStates(this.awareness, others, REMOTE);
       this.setStatus('offline');
       if (!this.forcedOffline) this.scheduleReconnect();
     };
+  }
+
+  /** Access was removed: stop for good and don't leave a copy of the board on this computer. */
+  private accessGone() {
+    window.clearTimeout(this.retryTimer);
+    this.destroyed = true;
+    void this.local.clearData();
+    this.setStatus('no-access');
   }
 
   /** Exponential backoff with jitter, capped at 10s, so a server restart isn't hit by everyone at once. */
@@ -112,9 +123,7 @@ export class BoardProvider {
       await api('GET', `/boards/${this.boardId}`);
     } catch (err) {
       if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
-        window.clearTimeout(this.retryTimer);
-        this.destroyed = true;
-        this.setStatus('no-access');
+        this.accessGone();
       }
     }
   }
