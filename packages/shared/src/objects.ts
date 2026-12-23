@@ -49,21 +49,41 @@ export const textValue = (v: unknown) => (v instanceof Y.Text ? v.toString() : t
  * Turn `ytext` into `next` with the smallest edit: keep the common start and end,
  * replace only the middle. A whole-string replace would delete whatever someone
  * else typed at the same moment; a minimal edit leaves it alone.
+ *
+ * Comparing strings alone can't always tell where the edit was: typing a space
+ * right before someone else's space gives the same result as typing it after.
+ * Pass the caret (right after typing, it sits at the end of what was typed) and
+ * the edit lands exactly there. Without it, two people starting a word at the same
+ * spot could end up with scrambled letters ("plan" as "lanp ").
  */
-export function setText(ytext: Y.Text, next: string) {
+export function setText(ytext: Y.Text, next: string, caret?: number) {
   const prev = ytext.toString();
   if (prev === next) return;
   let start = 0;
-  while (start < prev.length && start < next.length && prev[start] === next[start]) start++;
   let endPrev = prev.length;
   let endNext = next.length;
+  const tail = caret === undefined ? '' : next.slice(caret);
+  if (tail && prev.endsWith(tail)) {
+    endPrev -= tail.length;
+    endNext -= tail.length;
+  }
+  while (start < endPrev && start < endNext && prev[start] === next[start]) start++;
   while (endPrev > start && endNext > start && prev[endPrev - 1] === next[endNext - 1]) {
     endPrev--;
     endNext--;
   }
+  // An emoji is two UTF-16 units. Two different ones can share a half; never edit between the halves.
+  if (start > 0 && isHighSurrogate(prev[start - 1])) start--;
+  if (endPrev < prev.length && isLowSurrogate(prev[endPrev])) {
+    endPrev++;
+    endNext++;
+  }
   if (endPrev > start) ytext.delete(start, endPrev - start);
   if (endNext > start) ytext.insert(start, next.slice(start, endNext));
 }
+
+const isHighSurrogate = (c: string) => c >= '\ud800' && c <= '\udbff';
+const isLowSurrogate = (c: string) => c >= '\udc00' && c <= '\udfff';
 
 /** The object's Y.Text, upgrading a legacy plain-string text on the way. Call inside a transaction. */
 export function textOf(ymap: Y.Map<unknown>) {

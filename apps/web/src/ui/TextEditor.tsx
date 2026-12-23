@@ -100,7 +100,7 @@ export function TextEditor({ ctl, provider, scene, id, onDone }: {
     const ytext = textRef.current;
     const ta = ref.current;
     if (!ytext || !ta) return;
-    provider.edit(() => setText(ytext, ta.value));
+    provider.edit(() => setText(ytext, ta.value, ta.selectionStart));
     shown.current = ta.value;
     saveCursor();
   }
