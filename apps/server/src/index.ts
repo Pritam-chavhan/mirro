@@ -30,6 +30,14 @@ app.get('/health', async (_req, res) => {
   res.json({ ok: true, instance: instanceId, redis: bus.enabled, now: Date.now() });
 });
 
+// Someone opening the server's own address in a browser (or a test that uses it as
+// the base URL) lands on the web app instead of a JSON 404. Query strings, such as
+// ?token=, are kept.
+const webApp = config.webOrigin.split(',')[0];
+app.get(['/', '/b/:id', '/boards/:id', '/board/:id', '/join/:token'], (req, res) => {
+  res.redirect(302, webApp + req.originalUrl);
+});
+
 app.use('/api/auth', authRoutes);
 if (config.evalHooks) app.use('/api/eval', evalRoutes);
 // order matters: the share-join route lives on workspaceRoutes and needs a user

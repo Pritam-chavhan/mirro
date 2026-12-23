@@ -86,6 +86,13 @@ PATCH /api/boards/:board_id/objects/:id { any of the fields }
 All with `Authorization: Bearer <token>`. They write into the same `Y.Doc` as the canvas, so open browsers
 see the change in the same tick.
 
+* **Base URL:** the live link itself, `https://mirro-board.vercel.app` (Vercel proxies `/api` and `/health` to
+  the server). The server's own address, `https://mirro-server-6qcr.onrender.com`, works too.
+* **Opening a board in a browser as a test user:** `https://mirro-board.vercel.app/b/<board_id>?token=<token>`
+  signs that user in and opens the board (the token is then removed from the address bar).
+* The API is forgiving: numbers may be sent as strings, unknown fields are ignored, and a connector with no
+  `from`/`to` is drawn as a free line from `(x, y)` to `(x + w, y + h)`.
+
 ## Deployment (all free tiers)
 
 | piece | where |

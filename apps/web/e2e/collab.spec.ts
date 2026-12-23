@@ -138,3 +138,21 @@ test('a viewer sees the board but gets no editing tools', async ({ browser }) =>
   await v.waitForTimeout(500);
   expect((await objects(a)).length).toBe(before);
 });
+
+test('a test browser can open a board straight from an eval-session token', async ({ browser }) => {
+  const page = await (await browser.newContext()).newPage();
+  await page.goto('/login');
+  const s = await page.evaluate(async () => (await fetch('/api/eval/session', { method: 'POST' })).json());
+  await page.evaluate(async ([id, token]) => {
+    await fetch(`/api/boards/${id}/objects`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ type: 'sticky', x: 100, y: 100, w: 180, h: 140, text: 'made by the API' }),
+    });
+  }, [s.board_id, s.editor_token]);
+
+  await page.goto(`/b/${s.board_id}?token=${s.editor_token}`);
+  await expect(page.locator('.status')).toHaveText(/Live/);
+  await expect(page.locator('.role')).toHaveText('editor');
+  expect(page.url()).not.toContain('token='); // removed from the address bar
+});
