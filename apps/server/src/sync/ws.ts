@@ -12,20 +12,7 @@ const HEARTBEAT_MS = 25_000;
  * Browsers can't set headers on a websocket, hence the token in the query string.
  */
 export function attachSync(server: Server) {
-  const wss = new WebSocketServer({
-    noServer: true,
-    maxPayload: 8 * 1024 * 1024,
-    // Only the first sync of a big board is worth compressing: 2,000 objects are ~330 KB, which
-    // on a far-away connection costs several extra round trips. Cursor moves and small edits
-    // stay below the threshold. Keeping no compression state between messages saves memory.
-    perMessageDeflate: {
-      threshold: 16 * 1024,
-      serverNoContextTakeover: true,
-      clientNoContextTakeover: true,
-      concurrencyLimit: 2,
-      zlibDeflateOptions: { level: 3, memLevel: 7 },
-    },
-  });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
 
   server.on('upgrade', (req, socket, head) => {
     // A rejected promise in an event handler would take the whole process down with it,
@@ -49,7 +36,7 @@ export function attachSync(server: Server) {
     }
 
     wss.handleUpgrade(req, socket, head, (ws) => {
-      onConnection(ws, match[1], { userId: user.id, name: user.name, role }).catch((err) => {
+      onConnection(ws, match[1], { userId: user.id, name: user.name, role, zip: url.searchParams.get('z') === '1' }).catch((err) => {
         console.error(`could not open board ${match[1]}`, err);
         ws.close(1011, 'could not open board'); // the client retries with backoff
       });

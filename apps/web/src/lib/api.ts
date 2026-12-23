@@ -44,5 +44,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
 
 export function syncUrl(boardId: string) {
   const base = API_URL || location.origin;
-  return `${base.replace(/^http/, 'ws')}/sync/${boardId}?token=${encodeURIComponent(session.token ?? '')}`;
+  // tell the server it may compress the first sync (see MSG.ZIPPED)
+  const zip = 'DecompressionStream' in window ? '&z=1' : '';
+  return `${base.replace(/^http/, 'ws')}/sync/${boardId}?token=${encodeURIComponent(session.token ?? '')}${zip}`;
 }

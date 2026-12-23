@@ -214,6 +214,13 @@ export class BoardProvider {
     ws?.close();
   }
 
+  private async receiveZipped(data: Uint8Array<ArrayBuffer>) {
+    const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    const message = new Uint8Array(await new Response(stream).arrayBuffer());
+    // Newer updates may have been applied while this was unpacking. Yjs doesn't mind the order.
+    if (!this.destroyed) this.receive(message);
+  }
+
   private receive(data: Uint8Array) {
     const decoder = decoding.createDecoder(data);
     const type = decoding.readVarUint(decoder);
@@ -230,6 +237,9 @@ export class BoardProvider {
         }
         break;
       }
+      case MSG.ZIPPED:
+        void this.receiveZipped(new Uint8Array(decoding.readVarUint8Array(decoder)));
+        break;
       case MSG.AWARENESS:
         awarenessProtocol.applyAwarenessUpdate(this.awareness, decoding.readVarUint8Array(decoder), REMOTE);
         break;

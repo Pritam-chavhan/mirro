@@ -247,8 +247,9 @@ sync server ◄─────────────────────�
   2,000 objects: page open to board drawn in 1.4 s when the board isn't in server memory, 0.6 s when it is.
   The page starts the websocket sync in parallel with the board-info request, so a board open costs one
   round trip, not two.
-* The first sync of a big board is compressed (permessage-deflate, only above 16 KB): 2,000 objects go from
-  330 KB to 62 KB, which saves several round trips on a long-distance connection. Small messages are left alone.
+* The first sync of a big board is sent compressed (`MSG.ZIPPED`, above 16 KB): 2,000 objects go from 330 KB to
+  62 KB. On a long-distance connection the transfer was half of the load time. The websocket's own compression
+  would have done this, but Render's proxy strips it, which the live test showed by printing what was negotiated.
 
 ## People: workspaces and boards
 

@@ -1,3 +1,4 @@
+import { deflateRawSync } from 'node:zlib';
 import * as Y from 'yjs';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import * as syncProtocol from 'y-protocols/sync';
@@ -14,6 +15,8 @@ export interface Conn {
   userId: string;
   name: string;
   role: Role;
+  /** can read MSG.ZIPPED */
+  zip: boolean;
   /** awareness client ids this socket owns, removed when it disconnects */
   clientIds: Set<number>;
 }
@@ -132,7 +135,8 @@ export class Room {
       const syncType = decoding.readVarUint(decoder);
       if (syncType === syncProtocol.messageYjsSyncStep1) {
         syncProtocol.readSyncStep1(decoder, encoder, this.doc);
-        send(conn.ws, encoding.toUint8Array(encoder));
+        const reply = encoding.toUint8Array(encoder);
+        send(conn.ws, conn.zip && reply.length > ZIP_ABOVE ? zipped(reply) : reply);
       } else if (canEdit(conn.role)) {
         // step 2 and plain updates both carry document changes
         syncProtocol.readUpdate(decoder, this.doc, conn);
@@ -244,6 +248,17 @@ function frame(type: number, write: (e: encoding.Encoder) => void) {
   encoding.writeVarUint(encoder, type);
   write(encoder);
   return encoding.toUint8Array(encoder);
+}
+
+/**
+ * 2,000 objects are 330 KB raw and 62 KB zipped, in about 3 ms. That saves several round trips on
+ * a long-distance connection. We do it ourselves because Render's proxy removes the websocket's
+ * own compression extension (the live performance test prints what was negotiated: none).
+ */
+const ZIP_ABOVE = 16 * 1024;
+function zipped(message: Uint8Array) {
+  const data = deflateRawSync(message, { level: 3 });
+  return frame(MSG.ZIPPED, (e) => encoding.writeVarUint8Array(e, data));
 }
 
 function aiFrame(update: Uint8Array, origin: AiOrigin) {

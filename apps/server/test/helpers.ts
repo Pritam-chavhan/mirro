@@ -1,3 +1,4 @@
+import { inflateRawSync } from 'node:zlib';
 import WebSocket from 'ws';
 import * as Y from 'yjs';
 import * as syncProtocol from 'y-protocols/sync';
@@ -27,6 +28,8 @@ export class TestClient {
   synced!: Promise<void>;
   /** board events received so far (comments, roles, AI progress...) */
   events: BoardEvent[] = [];
+  /** bytes received in compressed messages */
+  zippedBytes = 0;
   private online = false;
 
   constructor(private boardId: string, private token: string, private base = BASE, private query = '') {
@@ -40,14 +43,20 @@ export class TestClient {
   }
 
   connect() {
-    const url = `${this.base.replace(/^http/, 'ws')}/sync/${this.boardId}?token=${this.token}${this.query}`;
+    const url = `${this.base.replace(/^http/, 'ws')}/sync/${this.boardId}?token=${this.token}&z=1${this.query}`;
     this.ws = new WebSocket(url);
     this.ws.binaryType = 'arraybuffer';
     this.synced = new Promise((resolve, reject) => {
       this.ws.on('error', reject);
       this.ws.on('message', (data: ArrayBuffer) => {
-        const decoder = decoding.createDecoder(new Uint8Array(data));
-        const type = decoding.readVarUint(decoder);
+        let decoder = decoding.createDecoder(new Uint8Array(data));
+        let type = decoding.readVarUint(decoder);
+        if (type === MSG.ZIPPED) {
+          const packed = decoding.readVarUint8Array(decoder);
+          this.zippedBytes += packed.length;
+          decoder = decoding.createDecoder(new Uint8Array(inflateRawSync(packed)));
+          type = decoding.readVarUint(decoder);
+        }
         if (type === MSG.SYNC) {
           const encoder = encoding.createEncoder();
           encoding.writeVarUint(encoder, MSG.SYNC);

@@ -11,6 +11,11 @@ export const MSG = {
    * that person's undo stack; everyone else applies it like any remote update.
    */
   AI_UPDATE: 3,
+  /**
+   * server -> client: another message, deflate-compressed. Only used for the first sync of a
+   * big board, and only if the client asked for it with `z=1` in the socket URL.
+   */
+  ZIPPED: 4,
 } as const;
 
 export type BoardEvent =
