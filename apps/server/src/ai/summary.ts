@@ -62,19 +62,24 @@ function render(items: Item[]) {
   return [...groups].map(([frame, lines]) => `## ${frame}\n${lines.join('\n')}`).join('\n\n').slice(0, 30_000);
 }
 
-function summaryObjects(s: Summary, at: { x: number; y: number }) {
+export function summaryObjects(s: Summary, at: { x: number; y: number }) {
   const create: BoardObject[] = [];
   let z: string | null = null;
   const nextZ = () => (z = keyBetween(z, null));
   const W = 640;
   const itemsH = Math.ceil(s.actionItems.length / 3) * 150;
-  create.push({ id: newId(), type: 'frame', text: 'Board summary', x: at.x, y: at.y, w: W, h: 300 + itemsH, color: '#eef2ff', z: nextZ() });
-  create.push({ id: newId(), type: 'text', text: s.summary, x: at.x + 30, y: at.y + 50, w: W - 60, h: 180, z: nextZ() });
+  // The canvas draws the whole text whatever its box height, so a long summary used to run
+  // under the action items. Roughly 46 characters fit on a line, and a line is 29px tall.
+  const lines = s.summary.split('\n').reduce((n, p) => n + Math.max(1, Math.ceil(p.length / 46)), 0);
+  const textH = Math.max(180, lines * 29 + 10);
+  const itemsY = at.y + 50 + textH + 20;
+  create.push({ id: newId(), type: 'frame', text: 'Board summary', x: at.x, y: at.y, w: W, h: 120 + textH + itemsH, color: '#eef2ff', z: nextZ() });
+  create.push({ id: newId(), type: 'text', text: s.summary, x: at.x + 30, y: at.y + 50, w: W - 60, h: textH, z: nextZ() });
   s.actionItems.forEach((a, i) => {
     create.push({
       id: newId(), type: 'sticky', color: '#c7d2fe', z: nextZ(),
       text: a.owner ? `${a.text}\n— ${a.owner}` : a.text,
-      x: at.x + 30 + (i % 3) * 195, y: at.y + 250 + Math.floor(i / 3) * 150, w: 180, h: 130,
+      x: at.x + 30 + (i % 3) * 195, y: itemsY + Math.floor(i / 3) * 150, w: 180, h: 130,
     });
   });
   return { create };

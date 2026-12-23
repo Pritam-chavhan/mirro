@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { keyBetween, objectsOf } from '@mirro/shared';
 import { layoutGraph, parseArrows } from '../src/ai/diagram.js';
 import { keywordClusters, repairThemes } from '../src/ai/cluster.js';
+import { summaryObjects } from '../src/ai/summary.js';
 import { api, evalSession, TestClient, waitFor } from './helpers.js';
 
 describe('pure pieces', () => {
@@ -47,6 +48,15 @@ describe('pure pieces', () => {
     for (const c of plan.create.filter((o) => o.type === 'connector')) {
       expect(ids.has(c.from!) && ids.has(c.to!)).toBe(true);
     }
+  });
+
+  it('a long summary pushes the action items down instead of running under them', () => {
+    const summary = 'The team wants clearer payment errors before anything else. '.repeat(9).trim();
+    const { create } = summaryObjects({ summary, actionItems: [{ text: 'Fix errors', owner: '' }] }, { x: 0, y: 0 });
+    const by = (type: string) => create.find((o) => o.type === type)!;
+    expect(by('text').h).toBeGreaterThan(300);
+    expect(by('sticky').y).toBeGreaterThan(by('text').y + by('text').h);
+    expect(by('frame').h).toBeGreaterThan(by('sticky').y + by('sticky').h);
   });
 
   it('survives cycles in the graph', () => {
