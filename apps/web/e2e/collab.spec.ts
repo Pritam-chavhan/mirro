@@ -38,6 +38,15 @@ async function objects(page: Page) {
   }, boardId(page));
 }
 
+/** Where an object is on this person's screen. Everyone has their own camera, so fixed coordinates won't do. */
+async function onScreen(page: Page, match: (o: { type: string; text: string }) => boolean) {
+  await page.waitForTimeout(500); // the camera is saved shortly after it stops moving
+  const o = (await objects(page)).find(match)! as unknown as { x: number; y: number; w: number; h: number };
+  const cam = await page.evaluate((id) => JSON.parse(localStorage.getItem(`mirro.cam.${id}`)!), boardId(page));
+  const box = (await page.locator('.canvas-host canvas').boundingBox())!;
+  return [box.x + (o.x + o.w / 2 - cam.x) * cam.zoom, box.y + (o.y + o.h / 2 - cam.y) * cam.zoom] as const;
+}
+
 async function newBoard(page: Page, template = 'Blank') {
   await page.getByRole('button', { name: new RegExp(`^${template}`) }).click();
   await page.waitForURL(/\/b\//);
@@ -93,8 +102,7 @@ test('dot votes stay hidden until revealed', async ({ browser }) => {
 
   await a.getByRole('button', { name: 'Start dot voting' }).click();
   await expect(b.locator('.session-bar')).toContainText('3 of 3 dots left');
-  await a.mouse.click(320, 330);
-  await b.mouse.click(320, 330);
+  for (const p of [a, b]) await p.mouse.click(...(await onScreen(p, (o) => o.type === 'sticky')));
   await expect(b.locator('.session-bar')).toContainText('2 of 3 dots left');
 
   await a.getByRole('button', { name: 'Reveal results' }).click();
@@ -214,4 +222,67 @@ test('the sticky and text tools open an editor you can type in', async ({ browse
   await title.fill('Launch retro');
   await a.mouse.click(600, 600);
   await expect(title).not.toBeFocused();
+});
+
+test('a board can be reopened and edited with no connection, and merges when it returns', async ({ browser }) => {
+  const a = await join(browser, 'Asha');
+  const b = await join(browser, 'Ravi');
+  await newBoard(a);
+  await share(a, b);
+  await a.mouse.dblclick(400, 350);
+  await a.keyboard.type('Before the train');
+  await a.keyboard.press('Escape');
+  await a.reload(); // the service worker is in charge from the second load
+  await expect(a.locator('.status')).toHaveText(/Live/);
+  await a.waitForTimeout(500);
+
+  await a.context().setOffline(true);
+  await a.reload();
+  await expect(a.locator('.toolbar')).toBeVisible();
+  await a.mouse.dblclick(750, 350);
+  await a.keyboard.type('Written in the tunnel');
+  await a.keyboard.press('Escape');
+  await b.mouse.dblclick(500, 600);
+  await b.keyboard.type('Meanwhile, online');
+  await b.keyboard.press('Escape');
+
+  await a.context().setOffline(false);
+  await expect.poll(async () => (await objects(b)).map((o) => o.text).sort(), { timeout: 20_000 })
+    .toEqual(['Before the train', 'Meanwhile, online', 'Written in the tunnel']);
+});
+
+test('a workspace invite link lets a teammate into its boards', async ({ browser }) => {
+  const a = await join(browser, 'Asha');
+  const b = await join(browser, 'Ravi');
+  a.on('dialog', (d) => void d.accept('Launch team'));
+  await a.getByRole('button', { name: '+ New workspace' }).click();
+  await expect(a.getByRole('heading', { name: 'Start something in Launch team' })).toBeVisible();
+  await a.getByRole('button', { name: 'Invite people' }).click();
+  const link = await a.locator('.ws-people code').innerText();
+  await newBoard(a, 'Retro');
+
+  await b.goto(new URL(link).pathname);
+  await expect(b.getByRole('link', { name: /Retro/ })).toBeVisible();
+  await b.getByRole('link', { name: /Retro/ }).click();
+  await expect(b.locator('.status')).toHaveText(/Live/);
+  await expect(a.locator('.presence .avatar')).toHaveCount(2);
+});
+
+test('two fingers pan and zoom without drawing anything', async ({ browser }) => {
+  const a = await join(browser, 'Asha');
+  await newBoard(a);
+  const zoom = () => a.locator('.zoom-controls button').nth(1).innerText();
+  expect(await zoom()).toBe('100%');
+  await a.getByRole('button', { name: 'Rectangle' }).click();
+
+  const cdp = await a.context().newCDPSession(a);
+  const touch = (type: string, points: [number, number][]) =>
+    cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+  await touch('touchStart', [[500, 400]]); // starts a rectangle...
+  await touch('touchStart', [[500, 400], [600, 400]]); // ...then turns out to be a pinch
+  for (let i = 1; i <= 5; i++) await touch('touchMove', [[500 - i * 10, 400], [600 + i * 10, 400]]);
+  await touch('touchEnd', []);
+
+  await expect.poll(zoom).toBe('200%');
+  expect(await objects(a)).toEqual([]);
 });

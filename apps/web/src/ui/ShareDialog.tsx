@@ -5,7 +5,7 @@ import { Icon } from './Icon';
 import { toast } from './Toasts';
 
 interface Link { token: string; role: string; created_at: string }
-interface Member { id: string; name: string; email: string | null; role: string }
+interface Member { id: string; name: string; email: string | null; role: string; direct: boolean }
 
 export function ShareDialog({ boardId, onClose }: { boardId: string; onClose: () => void }) {
   const [links, setLinks] = useState<Link[]>([]);
@@ -32,6 +32,11 @@ export function ShareDialog({ boardId, onClose }: { boardId: string; onClose: ()
 
   async function changeRole(m: Member, next: string) {
     await api('PUT', `/boards/${boardId}/members/${m.id}`, { role: next }).catch((e) => toast(e.message));
+    load();
+  }
+
+  async function remove(m: Member) {
+    await api('DELETE', `/boards/${boardId}/members/${m.id}`).catch((e) => toast(e.message));
     load();
   }
 
@@ -77,6 +82,9 @@ export function ShareDialog({ boardId, onClose }: { boardId: string; onClose: ()
                 <option value="commenter">Commenter</option>
                 <option value="viewer">Viewer</option>
               </select>
+              {m.direct && m.id !== session.user?.id
+                ? <button className="icon" onClick={() => remove(m)} aria-label={`Remove ${m.name}`} title="Remove from this board"><Icon name="close" size={14} /></button>
+                : <span className="muted small">{m.direct ? '' : 'workspace'}</span>}
             </li>
           ))}
         </ul>

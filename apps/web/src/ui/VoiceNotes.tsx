@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CanvasController } from '../canvas/controller';
 import { Icon } from './Icon';
+import { toast } from './Toasts';
 
 // The Web Speech API is still prefixed in Chrome and missing in Firefox.
 type SpeechRecognitionCtor = new () => {
@@ -26,7 +27,17 @@ export function VoiceNotes({ ctl }: { ctl: CanvasController }) {
   const rec = useRef<InstanceType<SpeechRecognitionCtor> | null>(null);
   const placed = useRef(0);
 
-  if (!Recognition) return null;
+  // leaving the panel must not leave the microphone on
+  useEffect(() => () => rec.current?.stop(), []);
+
+  if (!Recognition) {
+    return (
+      <section className="ai-action">
+        <h4>Voice to sticky notes</h4>
+        <p className="muted small">This browser has no speech recognition. Chrome, Edge and Safari do.</p>
+      </section>
+    );
+  }
 
   function start() {
     const r = new Recognition!();
@@ -52,8 +63,16 @@ export function VoiceNotes({ ctl }: { ctl: CanvasController }) {
       }
       setInterim(live);
     };
-    r.onend = () => setListening(false);
-    r.onerror = () => setListening(false);
+    r.onend = () => {
+      setListening(false);
+      setInterim('');
+    };
+    r.onerror = (e) => {
+      setListening(false);
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('Allow the microphone for this site, then try again');
+      else if (e.error === 'network') toast('Speech recognition needs an internet connection');
+      else if (e.error === 'audio-capture') toast('No microphone found');
+    };
     r.start();
     rec.current = r;
     setListening(true);

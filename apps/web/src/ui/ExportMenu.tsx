@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { BoardObject } from '@mirro/shared';
 import type { Scene } from '../canvas/scene';
 import { boundsOf, connectorEnds } from '../canvas/geometry';
-import { drawConnector, drawObject } from '../canvas/render';
+import { drawConnector, drawObject, linesOf } from '../canvas/render';
 import { Icon } from './Icon';
 import { toast } from './Toasts';
 
@@ -77,10 +77,13 @@ function toCanvas(scene: Scene, scale: number) {
 function toSvg(scene: Scene) {
   const b = contentBounds(scene);
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // SVG has no text wrapping of its own, so measure and break lines the way the canvas does
+  const measure = document.createElement('canvas').getContext('2d')!;
   const textBlock = (o: BoardObject, size: number, center: boolean) => {
-    const lines = o.text.split('\n');
-    const x = center ? o.x + o.w / 2 : o.x + 14;
-    const y0 = center ? o.y + o.h / 2 - ((lines.length - 1) * size * 1.3) / 2 : o.y + 14 + size;
+    const pad = o.type === 'text' ? 0 : o.type === 'ellipse' ? o.w * 0.15 : center ? 10 : 14;
+    const lines = linesOf(measure, o, size, pad, o.type === 'text' ? 600 : 450);
+    const x = center ? o.x + o.w / 2 : o.x + pad;
+    const y0 = center ? o.y + o.h / 2 - ((lines.length - 1) * size * 1.3) / 2 : o.y + pad + size;
     return `<text x="${x}" y="${y0}" font-size="${size}" ${center ? 'text-anchor="middle" dominant-baseline="middle"' : ''}>${lines
       .map((l, i) => `<tspan x="${x}" dy="${i ? size * 1.3 : 0}">${esc(l)}</tspan>`).join('')}</text>`;
   };
@@ -102,7 +105,7 @@ function toSvg(scene: Scene) {
         parts.push(`<ellipse cx="${o.x + o.w / 2}" cy="${o.y + o.h / 2}" rx="${o.w / 2}" ry="${o.h / 2}" fill="${fill}" stroke="#1f1d1a" stroke-width="1.5"/>`, textBlock(o, 15, true));
         break;
       case 'text':
-        parts.push(textBlock({ ...o, x: o.x - 14 }, 22, false));
+        parts.push(`<g font-weight="600">${textBlock(o, 22, false)}</g>`);
         break;
       case 'connector': {
         const ends = connectorEnds(o, (id) => scene.get(id));

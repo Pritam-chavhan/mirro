@@ -71,6 +71,9 @@ export function AiPanel({ boardId, ctl, scene, provider, role }: {
   }), [provider]);
 
   const selectedStickies = [...ctl.selected].filter((id) => scene.get(id)?.type === 'sticky');
+  const everySticky = scene.list().filter((o) => o.type === 'sticky' && o.text.trim());
+  // nothing selected = the whole board, which is what people usually want after a brainstorm
+  const toCluster = selectedStickies.length ? selectedStickies : everySticky.map((o) => o.id).slice(0, 300);
 
   async function run(body: object) {
     try {
@@ -95,14 +98,15 @@ export function AiPanel({ boardId, ctl, scene, provider, role }: {
 
       <section className="ai-action">
         <h4>Cluster notes into themes</h4>
-        <p className="muted small">Select some sticky notes, then group them. Notes move into labelled frames.</p>
+        <p className="muted small">Select the notes you want, or select nothing to use them all. Notes move into labelled frames.</p>
         <button
           className="primary"
-          disabled={!editable || selectedStickies.length < 2}
-          onClick={() => run({ kind: 'cluster', objectIds: selectedStickies })}
+          disabled={!editable || toCluster.length < 2}
+          onClick={() => run({ kind: 'cluster', objectIds: toCluster })}
         >
           <Icon name="sparkle" size={16} />
-          {selectedStickies.length >= 2 ? `Cluster ${selectedStickies.length} notes` : 'Select 2+ notes first'}
+          {toCluster.length < 2 ? (selectedStickies.length ? 'Select one more note' : 'Add 2+ notes first')
+            : selectedStickies.length ? `Cluster ${toCluster.length} selected notes` : `Cluster all ${toCluster.length} notes`}
         </button>
       </section>
 

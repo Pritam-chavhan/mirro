@@ -18,7 +18,7 @@ export function Notifications({ boardId, provider, onOpen }: { boardId: string; 
   useEffect(() => { void load(); }, []);
   useEffect(() => provider.onEvent((e: BoardEvent) => {
     if (e.kind !== 'notification') return;
-    void load().then(() => toast('You were mentioned in a comment', { label: 'Open', run: () => setOpen(true) }));
+    void load().then(() => toast(e.reason === 'reply' ? 'Someone replied to your comment' : 'You were mentioned in a comment', { label: 'Open', run: () => setOpen(true) }));
   }), [provider]);
   useEffect(() => {
     if (!open) return;
