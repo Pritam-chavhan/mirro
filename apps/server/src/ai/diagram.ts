@@ -54,6 +54,7 @@ export async function textToDiagram(prompt: string, at: { x: number; y: number }
     });
   } catch (err) {
     if (!(err instanceof AiUnavailable)) throw err;
+    console.warn(`gemini unavailable, using the offline fallback: ${err.message}`);
     source = 'offline parser';
     graph = parseArrows(prompt);
   }

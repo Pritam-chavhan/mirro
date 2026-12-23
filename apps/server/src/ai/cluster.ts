@@ -37,6 +37,7 @@ export async function clusterNotes(notes: NoteInput[], progress: Progress): Prom
     });
   } catch (err) {
     if (!(err instanceof AiUnavailable)) throw err;
+    console.warn(`gemini unavailable, using the offline fallback: ${err.message}`);
     source = 'offline grouping';
     themes = keywordClusters(notes);
   }

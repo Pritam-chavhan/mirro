@@ -40,7 +40,10 @@ export async function askJson<T>(opts: {
       await sleep(2000 * (attempt + 1));
       continue;
     }
-    if (!res.ok) throw new AiUnavailable(`gemini ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    if (!res.ok) {
+      // the body says why (bad key, unknown model, quota) without ever containing the key
+      throw new AiUnavailable(`gemini ${res.status}: ${(await res.text()).replace(/\s+/g, ' ').slice(0, 300)}`);
+    }
 
     const data = (await (res as Response).json()) as GeminiResponse;
     const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
