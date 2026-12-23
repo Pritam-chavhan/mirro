@@ -91,6 +91,8 @@ function BoardView({ info, provider, scene }: { info: BoardInfo; provider: Board
   }, [provider, scene, user.id, user.name]);
 
   useEffect(() => provider.subscribe(rerender), [provider]);
+  // access removed while the board is open: nothing drawn from here on would be saved, so stop offering it
+  useEffect(() => { if (provider.status === 'no-access') setRole('viewer'); }, [provider.status]);
   useEffect(() => { if (provider.synced) ctl?.showBoardOnFirstVisit(); }, [ctl, provider.synced]);
   useEffect(() => {
     if (ctl) {

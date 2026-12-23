@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { api, evalSession, sleep, TestClient } from './helpers.js';
+import { putObject } from '@mirro/shared';
+import { api, evalSession, sleep, TestClient, waitFor } from './helpers.js';
 
 const guest = async (name: string) =>
   (await api<{ token: string; user: { id: string; workspaceId: string } }>('POST', '/api/auth/guest', undefined, { name })).data;
@@ -27,9 +28,9 @@ describe('workspaces', () => {
 
     const live = new TestClient(board.id, friend.token);
     await live.connect();
-    const closed = new Promise<number>((r) => live.ws.on('close', (code) => r(code)));
     expect((await api('DELETE', `/api/workspaces/${ws.id}/members/${friend.user.id}`, owner.token)).status).toBe(204);
-    expect(await closed).toBe(4403);
+    await waitFor(() => live.events.some((e) => e.kind === 'removed'));
+    live.disconnect();
     expect((await api('GET', `/api/boards/${board.id}`, friend.token)).status).toBe(404);
     expect((await api('POST', `/api/workspace-invites/${token}/join`, friend.token)).status).toBe(403);
   });
@@ -44,10 +45,14 @@ describe('board members', () => {
     const who = await ids(s);
     const c = new TestClient(s.board_id, s.editor_token);
     await c.connect();
-    const closed = new Promise<number>((r) => c.ws.on('close', (code) => r(code)));
     expect((await api('DELETE', `/api/boards/${s.board_id}/members/${who.editor}`, s.viewer_token)).status).toBe(403);
     expect((await api('DELETE', `/api/boards/${s.board_id}/members/${who.editor}`, s.owner_token)).status).toBe(204);
-    expect(await closed).toBe(4403);
+    await waitFor(() => c.events.some((e) => e.kind === 'removed'));
+    // a client that ignores the message and keeps writing gets nowhere
+    c.doc.transact(() => putObject(c.doc, { id: 'late', type: 'sticky', x: 0, y: 0, w: 1, h: 1, text: 'too late', z: 'i' }));
+    await sleep(300);
+    expect((await api('GET', `/api/boards/${s.board_id}/objects`, s.owner_token)).data.objects).toEqual([]);
+    c.disconnect();
     expect((await api('GET', `/api/boards/${s.board_id}/objects`, s.editor_token)).status).toBe(404);
   });
 

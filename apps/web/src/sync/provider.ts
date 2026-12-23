@@ -174,6 +174,10 @@ export class BoardProvider {
         break;
       case MSG.EVENT: {
         const event = JSON.parse(decoding.readVarString(decoder)) as BoardEvent;
+        if (event.kind === 'removed') {
+          this.closeSocket();
+          return this.accessGone();
+        }
         this.eventListeners.forEach((fn) => fn(event));
         break;
       }

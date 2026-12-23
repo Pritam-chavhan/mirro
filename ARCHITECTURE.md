@@ -254,7 +254,8 @@ sync server ◄─────────────────────�
 * A **board** can also be shared on its own, with a link per role. A role set on the board wins over the one
   that comes from the workspace.
 * Removing someone takes effect immediately. The server closes their open sockets (on every instance, over
-  Redis) with code 4403, ignores anything still in flight, and their client stops reconnecting. Removing a
+  Redis) and ignores anything still in flight. It sends a `removed` event first, because Render's proxy
+  held the close frame back for 20 s in the live tests; the client disconnects itself on that event. Removing a
   workspace member also revokes the invite link they came in with.
 
 ## Security notes

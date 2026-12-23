@@ -153,8 +153,10 @@ export class Room {
       if (conn.userId !== userId) continue;
       if (role) conn.role = role;
       else {
-        // closing takes a round trip; refuse anything they send in the meantime
+        // Closing takes a while (Render's proxy sat on the close frame for 20 s in the live
+        // tests), so tell the client first, and refuse anything it sends in the meantime.
         conn.role = 'viewer';
+        send(conn.ws, frame(MSG.EVENT, (e) => encoding.writeVarString(e, JSON.stringify({ kind: 'removed' } satisfies BoardEvent))));
         conn.ws.close(4403, 'access removed');
       }
     }

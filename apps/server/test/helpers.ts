@@ -3,7 +3,7 @@ import * as Y from 'yjs';
 import * as syncProtocol from 'y-protocols/sync';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
-import { MSG } from '@mirro/shared';
+import { MSG, type BoardEvent } from '@mirro/shared';
 
 export const BASE = process.env.MIRRO_URL ?? 'http://localhost:4000';
 
@@ -25,6 +25,8 @@ export class TestClient {
   doc = new Y.Doc();
   ws!: WebSocket;
   synced!: Promise<void>;
+  /** board events received so far (comments, roles, AI progress...) */
+  events: BoardEvent[] = [];
   private online = false;
 
   constructor(private boardId: string, private token: string, private base = BASE, private query = '') {
@@ -52,6 +54,8 @@ export class TestClient {
           const kind = syncProtocol.readSyncMessage(decoder, encoder, this.doc, this);
           if (encoding.length(encoder) > 1) this.ws.send(encoding.toUint8Array(encoder));
           if (kind === syncProtocol.messageYjsSyncStep2) resolve();
+        } else if (type === MSG.EVENT) {
+          this.events.push(JSON.parse(decoding.readVarString(decoder)));
         } else if (type === MSG.AI_UPDATE) {
           decoding.readVarString(decoder);
           decoding.readVarString(decoder);

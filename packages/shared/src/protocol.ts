@@ -18,7 +18,9 @@ export type BoardEvent =
   | { kind: 'notification'; userId: string; reason: 'mention' | 'reply' }
   | { kind: 'ai_job'; jobId: string; status: AiJobStatus; progress: number; message?: string; requestedBy: string }
   | { kind: 'restored'; versionId: string; by: string }
-  | { kind: 'role'; role: string };
+  | { kind: 'role'; role: string }
+  /** sent just before the server closes the socket of someone whose access was removed */
+  | { kind: 'removed' };
 
 export type AiJobKind = 'cluster' | 'diagram' | 'summary' | 'critique';
 export type AiJobStatus = 'queued' | 'running' | 'done' | 'failed' | 'reverted';

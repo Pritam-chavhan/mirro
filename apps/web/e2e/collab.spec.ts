@@ -286,3 +286,14 @@ test('two fingers pan and zoom without drawing anything', async ({ browser }) =>
   await expect.poll(zoom).toBe('200%');
   expect(await objects(a)).toEqual([]);
 });
+
+test('removing someone from the board locks their open tab right away', async ({ browser }) => {
+  const a = await join(browser, 'Asha');
+  const b = await join(browser, 'Ravi');
+  await newBoard(a);
+  await share(a, b);
+  await a.getByRole('button', { name: 'Share' }).click();
+  await a.getByRole('button', { name: 'Remove Ravi' }).click();
+  await expect(b.locator('.status')).toHaveText(/no longer have access/);
+  await expect(b.getByRole('button', { name: 'Sticky note' })).toHaveCount(0);
+});
