@@ -485,7 +485,9 @@ export class CanvasController {
     const moving = new Set<string>();
     for (const id of this.selected) {
       const o = this.scene.get(id);
-      if (!o || o.type === 'connector') continue;
+      if (!o) continue;
+      // attached connectors follow their objects; free-standing ones move themselves
+      if (o.type === 'connector' && (o.from || o.to)) continue;
       moving.add(id);
       if (o.type === 'frame') {
         for (const inner of this.scene.list()) {
@@ -775,7 +777,8 @@ export class CanvasController {
     let z = topKey(this.scene.list());
     this.provider.edit(() => {
       for (const o of this.clipboard) {
-        if (o.type === 'connector' && (!remap.has(o.from!) || !remap.has(o.to!))) continue;
+        // an attached connector only comes along if both its ends do
+        if (o.type === 'connector' && ((o.from && !remap.has(o.from)) || (o.to && !remap.has(o.to)))) continue;
         putObject(this.provider.doc, {
           ...o, id: remap.get(o.id)!, x: o.x + 30, y: o.y + 30, z, aiJob: undefined, createdBy: this.me.id,
           from: o.from && remap.get(o.from), to: o.to && remap.get(o.to),

@@ -96,6 +96,17 @@ describe('permissions', () => {
     viewer.disconnect();
   });
 
+  it('accepts numbers as strings and ignores unknown fields, so a GET can be PATCHed back', async () => {
+    const s = await evalSession();
+    const { data, status } = await api('POST', `/api/boards/${s.board_id}/objects`, s.editor_token, { type: 'rect', x: '10', y: '20', w: 100, h: 50, text: 'box', whatever: true });
+    expect(status).toBe(201);
+    const obj = (await api('GET', `/api/boards/${s.board_id}/objects`, s.editor_token)).data.objects[0];
+    expect(obj).toMatchObject({ x: 10, y: 20 });
+    const back = await api('PATCH', `/api/boards/${s.board_id}/objects/${data.id}`, s.editor_token, { ...obj, x: 99 });
+    expect(back.status).toBe(200);
+    expect((await api('GET', `/api/boards/${s.board_id}/objects`, s.editor_token)).data.objects[0]).toMatchObject({ x: 99, y: 20, text: 'box' });
+  });
+
   it('PATCH only touches the fields it sends', async () => {
     const s = await evalSession();
     const { data } = await api('POST', `/api/boards/${s.board_id}/objects`, s.editor_token, { type: 'sticky', x: 1, y: 2, w: 300, h: 200, text: 'keep my size' });

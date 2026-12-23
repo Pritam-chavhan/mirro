@@ -61,11 +61,22 @@ export function edgePoint(o: BoardObject, toward: Point): Point {
   return { x: c.x + dx * t, y: c.y + dy * t };
 }
 
+/**
+ * Where a connector starts and ends. Usually it joins two objects, edge to edge.
+ * A connector made through the API with only x/y/w/h (no from/to) is a free line
+ * from (x, y) to (x + w, y + h); if only one end is attached, the other is that point.
+ */
 export function connectorEnds(c: BoardObject, lookup: (id: string) => BoardObject | undefined): [Point, Point] | null {
   const a = c.from ? lookup(c.from) : undefined;
   const b = c.to ? lookup(c.to) : undefined;
-  if (!a || !b) return null;
-  return [edgePoint(a, center(b)), edgePoint(b, center(a))];
+  const p1 = { x: c.x, y: c.y };
+  const p2 = { x: c.x + c.w, y: c.y + c.h };
+  if (a && b) return [edgePoint(a, center(b)), edgePoint(b, center(a))];
+  if ((c.from && !a) || (c.to && !b)) return null; // attached to something that was deleted
+  if (a) return [edgePoint(a, p2), p2];
+  if (b) return [p1, edgePoint(b, p1)];
+  if (c.w === 0 && c.h === 0) return null;
+  return [p1, p2];
 }
 
 export function distToSegment(p: Point, a: Point, b: Point) {

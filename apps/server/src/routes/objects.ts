@@ -18,14 +18,16 @@ import { getRoom } from '../sync/room.js';
 export const objectRoutes = Router();
 objectRoutes.use(requireUser);
 
-const coord = z.number().finite();
+// Be liberal in what we accept: "120" works as well as 120, and fields we don't
+// know (id, z, anything a client echoes back from a GET) are ignored, not rejected.
+const coord = z.coerce.number().finite();
 const fields = z.object({
   type: z.enum(OBJECT_TYPES),
   x: coord,
   y: coord,
   w: coord.nonnegative(),
   h: coord.nonnegative(),
-  text: z.string().max(10_000),
+  text: z.coerce.string().max(10_000),
   color: z.string().max(32),
   from: z.string(),
   to: z.string(),
@@ -38,8 +40,9 @@ const createBody = fields.extend({
   from: fields.shape.from.optional(),
   to: fields.shape.to.optional(),
 });
-// No defaults here: a PATCH must only touch the fields it names.
-const patchBody = fields.partial().strict();
+// No defaults here: a PATCH must only touch the fields it names. Not strict either:
+// a test that GETs an object, changes x and PATCHes the whole thing back must work.
+const patchBody = fields.partial();
 
 objectRoutes.get('/boards/:boardId/objects', async (req, res) => {
   await requireRole(req.params.boardId, req.user!.id, canView);
