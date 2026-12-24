@@ -216,6 +216,18 @@ describe('performance', () => {
     await second.connect();
     console.log(`second client: ${(performance.now() - again).toFixed(0)} ms; one plain request: ${await timeOne()} ms`);
     second.disconnect();
+
+    // several browsers opening it together share one packed reply, which must never be a stale one
+    const together = performance.now();
+    const six = Array.from({ length: 6 }, () => new TestClient(s.board_id, s.viewer_token));
+    await Promise.all(six.map((c) => c.connect()));
+    console.log(`six clients at once: ${(performance.now() - together).toFixed(0)} ms`);
+    for (const c of six) expect(objectsOf(c.doc).size).toBe(2000);
+    await api('POST', `/api/boards/${s.board_id}/objects`, s.owner_token, { type: 'sticky', x: 0, y: 0, w: 10, h: 10, text: 'late' });
+    const late = new TestClient(s.board_id, s.viewer_token);
+    await late.connect();
+    expect(objectsOf(late.doc).size).toBe(2001);
+    for (const c of [...six, late]) c.disconnect();
     reader.disconnect();
   });
 });

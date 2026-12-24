@@ -14,6 +14,35 @@ real Gemini answers from the live site, replayed so the recording could be timed
 
 Built for India AI Open, Round 2 (Full Stack, Scale).
 
+## Test logins
+
+Nothing to register for:
+
+* **As a person:** open https://mirro-board.vercel.app, type any name and press *Start a board* (or make an email account
+  under *Create account*).
+* **As all four roles:** `curl -X POST https://mirro-board.vercel.app/api/eval/session` returns a new board with an owner,
+  an editor, a commenter and a viewer. Open `https://mirro-board.vercel.app/b/<board_id>?token=<any of the four tokens>`,
+  each in its own browser profile or incognito window, to be that person.
+
+## Feature status
+
+| Brief | What | Status |
+| --- | --- | --- |
+| M1 | Auth, workspaces, boards, four roles enforced on the server, share links | done, live |
+| M2 | Infinite canvas, shapes, stickies, text, connectors, frames, select / move / resize, per-user undo and redo | done, live |
+| M3 | CRDT sync, live cursors with names, 10+ editors, reconnect and offline merge | done, live |
+| M4 | Snapshot compaction, version history with restore, 2,000 objects under 2 s | done, live |
+| M5 | Comments and @mentions on objects, with notifications | done, live |
+| M6 | AI: cluster notes, text to diagram, summary with action items; async, synced, undoable | done, live (Gemini) |
+| G1 | Export to PNG, SVG and PDF; templates | done, live |
+| G2 | Smooth panning at 2,000 objects | done, live |
+| Bonus | Voice to sticky notes | done, live; uses the browser's speech recognition, so Chrome, Edge or Safari |
+| Bonus | AI "critique my design" that leaves comments | done, live (Gemini) |
+| Bonus | Two server instances over Redis pub/sub | done, live |
+
+**Known limits:** everything runs on free tiers, so heavy use can hit Gemini's request limit; the AI then falls back to
+simple local rules and the message says so. Mermaid import reads `flowchart` diagrams only.
+
 ## What's in it
 
 | | |
@@ -199,8 +228,13 @@ apps/web        React app
 packages/shared  board object model, roles, protocol, votes/timer, graph layout, Mermaid parser
 ```
 
-## Tools used
+## AI usage log
 
-Built with help from an AI coding assistant (Claude), as the contest rules allow. The design decisions and
-trade-offs are written up in ARCHITECTURE.md, and every part of the code is something I've reviewed and can
-explain.
+I used Claude as a coding assistant throughout, for code, tests and docs, as the contest allows.
+
+* **How I checked it:** automated tests (locally, in CI and against the live site), two- and three-person browser tests, and
+  using the live app.
+* **Where it was wrong:** a PATCH that reset other fields, a vote that got lost, and a retired Gemini model. All are under
+  "Things that broke".
+* **Where the product doesn't trust AI:** Gemini never picks coordinates, its answers are validated, and every result can
+  be undone.

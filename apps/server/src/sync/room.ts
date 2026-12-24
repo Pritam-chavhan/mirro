@@ -49,6 +49,9 @@ export class Room {
   /** resolves the wait in getRoom once a peer instance has sent what we missed */
   caughtUp: (() => void) | null = null;
 
+  /** the packed reply for a client that has nothing yet; dropped whenever the board changes */
+  private firstSync: Uint8Array | null = null;
+
   constructor(readonly boardId: string, doc: Y.Doc, pendingUpdates: number) {
     this.doc = doc;
     this.sinceCompact = pendingUpdates;
@@ -74,6 +77,7 @@ export class Room {
   // --- outgoing -------------------------------------------------------------
 
   private onUpdate(update: Uint8Array, origin: unknown) {
+    this.firstSync = null;
     if (isAi(origin)) {
       // Everyone gets the same bytes, but tagged with who asked, so that person's
       // client can put it on their own undo stack (see web/src/sync/provider.ts).
@@ -134,9 +138,15 @@ export class Room {
       encoding.writeVarUint(encoder, MSG.SYNC);
       const syncType = decoding.readVarUint(decoder);
       if (syncType === syncProtocol.messageYjsSyncStep1) {
+        // Everyone opening the board for the first time knows nothing yet, so they all get the same answer.
+        // Packing it once matters when several browsers open a big board together.
+        const isNew = conn.zip && data.length === 4 && data[2] === 1 && data[3] === 0;
+        if (isNew && this.firstSync) return send(conn.ws, this.firstSync);
         syncProtocol.readSyncStep1(decoder, encoder, this.doc);
         const reply = encoding.toUint8Array(encoder);
-        send(conn.ws, conn.zip && reply.length > ZIP_ABOVE ? zipped(reply) : reply);
+        const packed = conn.zip && reply.length > ZIP_ABOVE ? zipped(reply) : reply;
+        if (isNew) this.firstSync = packed;
+        send(conn.ws, packed);
       } else if (canEdit(conn.role)) {
         // step 2 and plain updates both carry document changes
         syncProtocol.readUpdate(decoder, this.doc, conn);
