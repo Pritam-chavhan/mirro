@@ -280,6 +280,22 @@ sync server ◄─────────────────────�
   bug, see README).
 * The eval hooks only exist when `EVAL_HOOKS=1`.
 
+## Trade-offs
+
+What I chose, what it cost, and why I accepted the cost.
+
+| Choice | Instead of | What I gave up | Why it was worth it |
+| --- | --- | --- | --- |
+| Yjs CRDT, no server arbiter | OT or server-side locking | Two people dragging the same note: one value wins by a fixed rule, not by intent. Deleted items leave small tombstones in the doc | Offline edits and reconnects merge with no extra code, and every replica ends up identical |
+| One `Y.Map` per object, `Y.Text` for text | one JSON value per object | More metadata per object | A move and a retype of the same note are both kept; two people typing in one note keep every character |
+| API and sync server in one process | separate API service | They scale together | The test hooks write into the same `Y.Doc` the browsers read, so "goes through the same CRDT" is true by construction |
+| Buffer writes for 250 ms, compact every 300 rows | write every update | An update can sit in memory for up to 250 ms (flushed on deploys; clients re-send on reconnect) | ~4 rows a second during a drag instead of 60, and a board loads from one snapshot plus a few rows |
+| Restore as a diff applied as a normal edit | rewinding the document | Restore does more work | Everyone sees it live, offline edits still merge on top, and a restore can itself be undone |
+| Route each board to a home instance | round-robin websockets | One very busy board can't spread across both instances | A 2,000-object board opens in 0.6 s instead of 2.7 s on the free tier |
+| Canvas2D renderer | DOM or SVG shapes | Hit-testing and text layout are mine to write | Smooth panning at 2,000 objects |
+| Gemini returns structure, my code places it | letting the model pick coordinates | Layouts are tidy rather than creative | Results are always valid, land beside existing notes instead of on them, and arrive as one undoable edit |
+| AI worker as a second process in the same container | its own service | Shares memory with the servers | Fits the free hosting tier; it talks to the servers only through the job queue in Postgres, so it can move to its own service later |
+
 ## What I'd do next
 
 * A spatial index (R-tree) for hit-testing past ~20k objects.
