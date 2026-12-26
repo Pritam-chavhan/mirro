@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { keyBetween, objectsOf } from '@mirro/shared';
+import { keyBetween, objectsOf, type BoardObject } from '@mirro/shared';
 import { layoutGraph, parseArrows } from '../src/ai/diagram.js';
 import { keywordClusters, repairThemes } from '../src/ai/cluster.js';
 import { summaryObjects } from '../src/ai/summary.js';
+import { placeClear } from '../src/ai/place.js';
 import { api, evalSession, sleep, TestClient, waitFor } from './helpers.js';
 
 describe('pure pieces', () => {
@@ -59,6 +60,24 @@ describe('pure pieces', () => {
     expect(by('frame').h).toBeGreaterThan(by('sticky').y + by('sticky').h);
   });
 
+  it('moves a new diagram off the notes it would cover, keeping its shape', () => {
+    const note = (id: string, x: number, y: number) => ({ id, type: 'sticky', x, y, w: 180, h: 140, text: id }) as BoardObject;
+    const notes = [note('a', 0, 0), note('b', 300, 0), note('c', 0, 300)];
+    const diagram = [
+      { id: 'f', type: 'frame', x: -100, y: -50, w: 500, h: 300, text: 'Diagram' },
+      { id: 'n1', type: 'rect', x: -60, y: 20, w: 140, h: 70, text: 'API' },
+      { id: 'n2', type: 'rect', x: 200, y: 20, w: 140, h: 70, text: 'DB' },
+    ] as BoardObject[];
+    const placed = placeClear(notes, diagram);
+    const hit = (a: BoardObject, b: BoardObject) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    expect(placed.some((d) => notes.some((n) => hit(d, n)))).toBe(false);
+    // moved as one piece
+    expect(placed[1].x - placed[0].x).toBe(40);
+    expect(placed[2].y - placed[1].y).toBe(0);
+    // on an empty spot nothing moves
+    expect(placeClear([note('far', 5000, 5000)], diagram)).toEqual(diagram);
+  });
+
   it('survives cycles in the graph', () => {
     const plan = layoutGraph(parseArrows('A -> B -> C -> A'), { x: 0, y: 0 });
     expect(plan.create.filter((o) => o.type === 'rect')).toHaveLength(3);
@@ -107,6 +126,26 @@ describe('AI facilitator end to end', () => {
     const c = new TestClient(s.board_id, s.viewer_token);
     await c.connect();
     await waitFor(() => [...objectsOf(c.doc).values()].filter((m) => m.get('type') === 'connector').length >= 2, 60_000);
+    c.disconnect();
+  }, 90_000);
+
+  it('a diagram asked for over existing notes lands beside them, not on top', async () => {
+    const s = await evalSession();
+    for (let i = 0; i < 4; i++) {
+      await api('POST', `/api/boards/${s.board_id}/objects`, s.editor_token, { type: 'sticky', x: (i % 2) * 220 - 200, y: Math.floor(i / 2) * 170 - 150, w: 180, h: 130, text: `note ${i}` });
+    }
+    await api('POST', `/api/boards/${s.board_id}/ai`, s.editor_token, { kind: 'diagram', prompt: 'Browser -> API -> Postgres', at: { x: 0, y: 0 } });
+    const c = new TestClient(s.board_id, s.viewer_token);
+    await c.connect();
+    await waitFor(() => [...objectsOf(c.doc).values()].filter((m) => m.get('type') === 'connector').length >= 2, 60_000);
+    const all = [...objectsOf(c.doc).values()].map((m) => ({
+      type: m.get('type') as string, x: m.get('x') as number, y: m.get('y') as number, w: m.get('w') as number, h: m.get('h') as number,
+    }));
+    const notes = all.filter((o) => o.type === 'sticky');
+    const shapes = all.filter((o) => o.type !== 'sticky' && o.type !== 'connector');
+    const hit = (a: typeof all[0], b: typeof all[0]) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    expect(shapes.length).toBeGreaterThan(0);
+    expect(shapes.some((d) => notes.some((n) => hit(d, n)))).toBe(false);
     c.disconnect();
   }, 90_000);
 });
