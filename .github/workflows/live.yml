@@ -1,10 +1,14 @@
 # Runs the same integration suite against the deployed server after each push,
 # once Render has had time to roll out the new build. Catches "works locally,
 # broken live" (CORS, env vars, pooler settings) before a reviewer does.
+# It also runs every morning, so the live link stays checked until results and
+# company interviews are over; GitHub emails me if a scheduled run fails.
 name: live
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '17 1 * * *'   # 06:47 IST daily
   workflow_dispatch:
 
 jobs:
@@ -21,6 +25,6 @@ jobs:
       - run: npm ci
       - name: Wait for the new build to be live
         run: |
-          sleep 240
+          if [ "${{ github.event_name }}" = "push" ]; then sleep 240; fi
           for i in $(seq 1 20); do curl -sf $MIRRO_URL/health && break; sleep 15; done
       - run: npm test
