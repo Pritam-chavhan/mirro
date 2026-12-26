@@ -101,9 +101,11 @@ What they cover (`apps/server/test`):
 * restoring a version reaches a connected client live
 * a 2,000-object board syncs to a fresh client in under 2 s
 * AI: clustering end to end (applied, visible to a client that didn't ask, reverted for everyone), text to
-  diagram, the layout and repair logic
+  diagram, a diagram asked for over existing notes landing beside them, the layout and repair logic, and a
+  rate-limited Gemini model handing over to the next one
 
-Browser tests (`apps/web/e2e`, Playwright) drive the real app with two or three people at once: live notes
+Browser tests (`apps/web/e2e`, Playwright) drive the real app with up to six people at once: six browsers adding
+notes together while the API writes 30 more (every note arrives, everyone stays live), live notes
 and presence, AI clustering appearing for everyone and Ctrl+Z removing it, hidden dot votes until reveal,
 presenting, Mermaid paste and undo, a viewer getting no editing tools, reopening a board offline, workspace
 invites, two-finger pan and zoom, and the first-visit tour (all twelve steps, always on screen).
@@ -209,6 +211,14 @@ see the change in the same tick.
   loaded. A browser test that clicks faster than a person found it.
 * **Share dialog froze in headless Chrome.** `await navigator.clipboard.writeText()` never resolves when the
   permission prompt can't show. The link list now refreshes first and the clipboard is fire-and-forget.
+* **The diagram landed on the notes.** Reviewing the live site as an examiner would, I asked for "the architecture
+  of a URL shortener" on a board that already had eight notes. The diagram was laid out around the middle of my
+  screen, which was where the notes were, so it covered them. The server now checks before applying: if new AI
+  content would overlap anything, the whole group moves to the nearest clear side of the board, and the asker's
+  view follows it. Clustering is exempt, since its frames are meant to wrap the notes.
+* **A summary with no action items.** The same review got a good three-sentence summary and an empty action list,
+  on a board full of notes like "Checkout fails on Safari". The schema allowed an empty list, so Gemini sometimes
+  returned one. It now has to give 1 to 8 next steps, and an empty list counts as a bad answer and is retried.
 * **The AI echo.** Clients applied AI updates and then sent them straight back to the server. Harmless (Yjs
   ignores duplicates), but every AI result crossed the network twice. The provider now skips echoing remote
   and AI origins.

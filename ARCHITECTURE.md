@@ -179,15 +179,23 @@ sync server ◄─────────────────────�
   layout (longest-path ranks, barycentre ordering) places them. For clustering it returns note ids per theme;
   we lay out frames and move the notes. LLMs are unreliable with coordinates and this keeps output tidy and
   deterministic.
+* **It never lands on top of your work.** A diagram is laid out around the middle of the asker's screen, which may
+  already be full of notes. Before applying a plan that only adds things, the server checks it against the live
+  board; if the new group would overlap anything, all of it moves to the nearest clear side (right, below, left or
+  above), keeping its shape (`src/ai/place.ts`). Clustering is exempt: its frames are meant to wrap the notes.
+* **A summary always ends in next steps.** The response schema asks for 1 to 8 action items, so an empty list is a
+  bad answer and gets retried, like any other answer that doesn't validate.
 * **One layout, two front doors.** The graph layout lives in `packages/shared/src/layout.ts`. The worker
   feeds it Gemini's nodes and edges; the browser feeds it a parsed Mermaid flowchart
   (`packages/shared/src/mermaid.ts`). Same look, same editable result, and Mermaid needs no network.
 * **Models come and go.** The worker keeps a short list of Gemini models and uses the first that answers,
   remembering it; a 404/400/403 or a zero free-tier quota moves it to the next one. (Google retired the first
   model we used for new keys, and the AI silently ran on the fallback until a live check caught it.)
-* **Free tier reality.** Gemini's free tier allows a few requests a minute. The worker runs 2 jobs at a time,
-  retries 429s with backoff, and if the model is unavailable it falls back to local heuristics (keyword
-  grouping, an `A -> B -> C` parser) and says so in the job message. The feature degrades instead of failing.
+* **Free tier reality.** Gemini's free tier allows a few requests a minute, per model. The worker runs 2 jobs
+  at a time; a 429 that names the free tier (or a second 429 in a row) means that model's minute is used up, so it
+  sits out for 60 s and the next model on the list answers (each has its own quota). Only if no model answers does it fall back
+  to local heuristics (keyword grouping, an `A -> B -> C` parser) and say so in the job message. The feature
+  degrades instead of failing.
 * Jobs stuck in `running` for 3 minutes (worker died) go back to `queued`. Results that finished while no
   server was listening are applied at startup.
 
