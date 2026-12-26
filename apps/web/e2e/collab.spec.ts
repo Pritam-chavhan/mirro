@@ -362,3 +362,43 @@ test('someone invited to a board is offered the tour, not put through it', async
   await b.getByRole('button', { name: 'Show me around' }).click();
   await expect(b.getByRole('dialog', { name: 'Guided tour' })).toContainText('Your tools');
 });
+
+test('six browsers adding notes at once while the API writes too: nothing is lost', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const setup = await (await browser.newContext()).newPage();
+  await setup.goto('/login');
+  const s = await setup.evaluate(async () => (await fetch('/api/eval/session', { method: 'POST' })).json());
+
+  // six people, as the brief's test does: owner and editor tokens, each in its own browser context
+  const people: Page[] = [];
+  for (let i = 0; i < 6; i++) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await context.addInitScript(() => localStorage.setItem('mirro.tour.seen', '1'));
+    const page = await context.newPage();
+    await page.goto(`/b/${s.board_id}?token=${i % 2 ? s.owner_token : s.editor_token}`);
+    await expect(page.locator('.status')).toHaveText(/Live/);
+    people.push(page);
+  }
+
+  // everyone adds five notes in their own row at the same time, while the API adds 30 more
+  const api = setup.evaluate(async ([id, token]) => {
+    await Promise.all(Array.from({ length: 30 }, (_, k) => fetch(`/api/boards/${id}/objects`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ type: 'rect', x: 2000 + k * 40, y: 2000, w: 30, h: 30, text: `api ${k}` }),
+    })));
+  }, [s.board_id, s.editor_token] as const);
+  await Promise.all([api, ...people.map(async (page, i) => {
+    for (let j = 0; j < 5; j++) {
+      await page.mouse.dblclick(250 + j * 200, 120 + i * 130);
+      await page.keyboard.type(`p${i} n${j}`);
+      await page.keyboard.press('Escape');
+    }
+  })]);
+
+  const expected = [...Array.from({ length: 6 }, (_, i) => Array.from({ length: 5 }, (_, j) => `p${i} n${j}`)).flat(),
+    ...Array.from({ length: 30 }, (_, k) => `api ${k}`)].sort();
+  await expect.poll(async () => (await objects(people[0])).map((o) => o.text).sort(), { timeout: 15_000 }).toEqual(expected);
+  // every browser is still connected after the burst
+  for (const page of people) await expect(page.locator('.status')).toHaveText(/Live/);
+});
