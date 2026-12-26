@@ -6,7 +6,8 @@ import type { Plan, Progress } from './types.js';
 
 const Summary = z.object({
   summary: z.string().min(1).max(1200),
-  actionItems: z.array(z.object({ text: z.string().min(1).max(160), owner: z.string().max(40).default('') })).max(10),
+  // a summary with no next steps isn't what people asked for, so an empty list counts as a bad answer and is retried
+  actionItems: z.array(z.object({ text: z.string().min(1).max(160), owner: z.string().max(40).default('') })).min(1).max(10),
 });
 type Summary = z.infer<typeof Summary>;
 
@@ -25,7 +26,8 @@ export async function summarizeBoard(items: Item[], at: { x: number; y: number }
     result = await askJson({
       system:
         'You are the facilitator of a team whiteboard session. Write a summary of 3 to 5 sentences of what the board ' +
-        'says (decisions, open questions, main themes). Then list the action items. Each one is the concrete next step for a note: ' +
+        'says (decisions, open questions, main themes). Then list 1 to 8 action items, always at least one: the concrete ' +
+        'next steps the team should take. Each one is the next step for a note or theme: ' +
         'start with a verb, say what to do in at most 12 words, and don\'t just copy the note. If notes have votes, ' +
         'put the most voted first and leave out notes nobody voted for. Only include an owner if the board names one. ' +
         'Never invent facts, numbers, dates or names that are not on the board.',
@@ -36,6 +38,8 @@ export async function summarizeBoard(items: Item[], at: { x: number; y: number }
           summary: { type: 'string' },
           actionItems: {
             type: 'array',
+            minItems: 1,
+            maxItems: 8,
             items: { type: 'object', properties: { text: { type: 'string' }, owner: { type: 'string' } }, required: ['text'] },
           },
         },
