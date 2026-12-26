@@ -12,6 +12,7 @@ import { newId } from '../lib/ids.js';
 import { HttpError, badRequest, notFound, parse } from '../lib/http.js';
 import { getRoom, peekRoom, type AiOrigin } from '../sync/room.js';
 import type { JobInput, Plan } from '../ai/types.js';
+import { placeClear } from '../ai/place.js';
 
 export const aiRoutes = Router();
 aiRoutes.use(requireUser);
@@ -171,9 +172,13 @@ export function applyPlan(doc: Y.Doc, jobId: string, plan: Plan): Inverse {
     }
   }
 
+  // A plan that only adds things (a diagram, a summary) must not land on top of the board.
+  // Clustering moves notes into its own frames, so it's placed exactly as planned.
+  const toCreate = plan.patch.length ? plan.create : placeClear(listObjects(doc), plan.create);
+
   // lift new objects above everything currently on the board, keeping their order
   let z: string | null = topKeyOf(doc);
-  const created = [...plan.create].sort((a, b) => (a.z < b.z ? -1 : 1));
+  const created = [...toCreate].sort((a, b) => (a.z < b.z ? -1 : 1));
   for (const obj of created) {
     z = keyBetween(z, null);
     putObject(doc, { ...obj, z, aiJob: jobId });
